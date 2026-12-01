@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FacetAttn: Query-Conditioned Value Compensation for High-Sparsity Video Attention</title>
+  <meta name="description" content="How FacetAttn estimates the weighted average of token values in approximated attention blocks, with video fidelity and diffusion transformer timings on Wan 2.1 and HunyuanVideo." />
+
+  <!-- KaTeX for fast math rendering -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+          onload="renderMathInElement(document.body, {delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}]});"></script>
+
+  <link rel="stylesheet" href="assets/numerals.css" />
+  <style>
+    :root {
+      --bg: #faf9f5;
+      --surface: #fff;
+      --bg-subtle: #efefe8;
+      --bg-warm: #fff6eb;
+      --bg-blue: #edf2eb;
+      --ink: #222821;
+      --ink-body: #373d36;
+      --ink-muted: #5c635b;
+      --border: #dfdfd6;
+      --border-strong: #c7c9bd;
+      --accent: #38644e;
+      --accent-dark: #315841;
+      --amber: #9a571d;
+      --green: #216242;
+      --radius: 14px;
+      --shell: 1240px;
+      --gutter: clamp(20px, 4vw, 56px);
+      --anchor-offset: 88px;
+      --display: "Facet numerals", Georgia, Cambria, serif;
+      --sans: "Facet numerals", "Segoe UI", Arial, sans-serif;
+      --mono: "Facet numerals", "JetBrains Mono", Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    [id] { scroll-margin-top: var(--anchor-offset); }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink-body);
+      font: 16px/1.75 var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    .katex .mord[class="mord"] {font-family:"Facet numerals",KaTeX_Main,serif}
+    ::selection { color: #152640; background: #bcdaff; }
+    :focus-visible { outline: 2px solid #497cd3; outline-offset: 4px; }
+    .shell { width: min(var(--shell), 100% - var(--gutter) * 2); margin-inline: auto; }
+    .skip-link {
+      position: fixed;
+      z-index: 100;
+      top: 12px;
+      left: 12px;
+      transform: translateY(-160%);
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--accent-dark);
+    }
+    .skip-link:focus { transform: none; }
+
+    /* Masthead and navigation */
+    .topbar {
+      position: sticky;
+      z-index: 40;
+      top: 0;
+      background: rgba(250, 251, 254, .96);
+      border-bottom: 1px solid rgba(197, 208, 224, .72);
+      backdrop-filter: blur(14px);
+    }
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      min-height: 64px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+      font-size: 17px;
+      font-weight: 750;
+      letter-spacing: -.04em;
+      text-decoration: none;
+    }
+    .brand-mark {
+      display: inline-block;
+      width: 24px;
+      aspect-ratio: 1;
+      background: conic-gradient(from 0deg, #628de4 0 25%, #213a69 25% 50%, #446db5 50% 75%, #a7c6ff 75%);
+      clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    }
+    .topnav { display: flex; align-items: center; gap: clamp(12px, 2.6vw, 34px); }
+    .topnav a {
+      padding: 8px 0;
+      color: var(--ink-muted);
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .topnav a:hover, .topnav a[aria-current] { color: var(--accent-dark); }
+    .topnav a[aria-current] { box-shadow: inset 0 -2px var(--accent); }
+
+
+    .hero { background:var(--bg); }
+    .hero-inner { max-width:850px; padding-block:clamp(34px,5vw,68px); }
+    .eyebrow,.section-tag,.toc-title {font:600 11px/1.5 var(--sans); letter-spacing:.12em; text-transform:uppercase; color:var(--accent-dark)}
+    .eyebrow {margin-bottom:19px}
+    .title {margin:0; font-family:var(--display); font-weight:400}
+    .title-name {display:block; color:var(--ink); font-size:clamp(46px,5.7vw,83px); line-height:1.03; letter-spacing:-.065em}
+    .title-detail {display:block; margin-top:15px; max-width:45ch; color:var(--ink); font:400 clamp(23px,2.2vw,33px)/1.2 var(--display); letter-spacing:-.028em;text-wrap:balance}
+    .meta-row {display:flex;flex-wrap:wrap;gap:4px 15px;margin:18px 0;color:var(--ink-muted);font:12px/1.5 var(--sans)}
+    .subtitle {max-width:60ch;margin:0;color:var(--ink-body);font:17px/1.55 var(--display)}
+    .cta-row {display:flex;gap:20px;flex-wrap:wrap;margin-top:20px}
+    .btn {color:var(--accent-dark);font:600 13px/1.7 var(--sans);text-underline-offset:5px;text-decoration-thickness:1px}
+    .btn:hover {color:#943f28}
+    .metrics { background: var(--surface); border-bottom: 1px solid var(--border); }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .kpi-card { padding: 28px clamp(16px, 2.3vw, 34px) 30px; }
+    .kpi-card + .kpi-card { border-left: 1px solid var(--border); }
+    .kpi-card:first-child { padding-left: 0; }
+    .kpi-card:last-child { padding-right: 0; }
+    .kpi-val {
+      color: var(--ink);
+      font: 650 clamp(25px, 2.5vw, 37px)/1.05 var(--display);
+      font-variant-numeric: lining-nums tabular-nums;
+      letter-spacing: -.045em;
+      white-space: nowrap;
+    }
+    .kpi-val.accent { color: var(--accent-dark); }
+    .kpi-val.amber { color: var(--amber); }
+    .kpi-unit { font-size: .58em; letter-spacing: 0; }
+    .kpi-label { margin-top: 9px; color: var(--ink); font-size: 12.5px; font-weight: 700; line-height: 1.4; }
+    .kpi-sub { margin-top: 4px; color: var(--ink-muted); font-size: 12px; line-height: 1.55; }
+
+    /* Article and contents */
+    .page-grid {
+      display: grid;
+      grid-template-columns: 192px minmax(0, 1fr);
+      align-items: start;
+      gap: clamp(28px, 6vw, 92px);
+      padding-block: clamp(50px, 6vw, 90px);
+    }
+    .toc { position: sticky; top: var(--anchor-offset); max-height: calc(100dvh - var(--anchor-offset) - 16px); overflow: auto; }
+    .toc-title { margin-bottom: 12px; color: var(--ink-muted); }
+    .toc ul { margin: 0; padding: 0; list-style: none; }
+    .toc a {
+      display: block;
+      padding: 7px 8px 7px 13px;
+      border-left: 1px solid var(--border-strong);
+      color: var(--ink-body);
+      font-size: 13px;
+      font-weight: 650;
+      line-height: 1.38;
+      text-decoration: none;
+    }
+    .toc .sub a { padding-left: 22px; color: var(--ink-muted); font-size: 12px; font-weight: 500; }
+    .toc a:hover, .toc a[aria-current] { color: var(--accent-dark); background: #e8eee5; }
+    .toc a[aria-current] { border-left: 2px solid var(--accent); padding-left: 12px; }
+    .toc .sub a[aria-current] { padding-left: 21px; }
+    .toc a:focus-visible { outline-offset: -2px; }
+    .content { min-width: 0; max-width: 930px; }
+    .content > section + section {
+      margin-top: clamp(50px, 7vw, 100px);
+      padding-top: clamp(30px, 4vw, 55px);
+      border-top: 1px solid var(--border-strong);
+    }
+    .section-tag { margin-bottom: 10px; color: var(--accent-dark); }
+    h2 {
+      max-width: 27ch;
+      margin: 0 0 20px;
+      color: var(--ink);
+      font: 650 clamp(32px, 4vw, 52px)/1.1 var(--display);
+      letter-spacing: -.04em;
+      text-wrap: balance;
+    }
+    h3 {
+      max-width: 61ch;
+      margin: 38px 0 12px;
+      color: var(--ink);
+      font-size: clamp(18px, 2vw, 23px);
+      font-weight: 700;
+      line-height: 1.35;
+      letter-spacing: -.025em;
+      text-wrap: pretty;
+    }
+    p { margin: 0 0 16px; }
+    .content section > p { max-width: 76ch; }
+    strong { color: var(--ink); }
+    strong.key-claim {
+      color: #292315;
+      font-weight: 700;
+      background: linear-gradient(transparent 32%, #ffd16a 32%, #ffd16a 96%, transparent 96%);
+      padding-inline: .08em;
+      -webkit-box-decoration-break: clone;
+      box-decoration-break: clone;
+    }
+
+    .callout {
+      margin: 26px 0;
+      padding: 17px clamp(16px, 2.5vw, 26px) 19px;
+      border: 1px solid #cbd6c8;
+      border-left: 3px solid var(--accent);
+      border-radius: 0 var(--radius) var(--radius) 0;
+      background: var(--bg-blue);
+    }
+    .callout.systems { border-color: #eadbcb; border-left-color: #ad672b; background: var(--bg-warm); }
+    .callout-title { margin-bottom: 4px; color: var(--accent-dark); font-weight: 700; }
+    .callout.systems .callout-title { color: #854714; }
+    .callout p:last-child { margin-bottom: 0; }
+
+    .compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 25px 0; }
+    .compare-card { min-width: 0; padding: 17px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+    .compare-card.ours { border-color: #c1cdbd; background: #f1f4ed; }
+    .compare-card p { margin-bottom: 0; color: var(--ink-body); font-size: 14px; }
+    .compare-badge { display: block; margin-bottom: 9px; color: var(--ink); font-size: 13px; font-weight: 750; line-height: 1.4; }
+    .badge-blue { color: var(--accent-dark); }
+    .badge-amber { color: var(--amber); }
+    .eq-box {
+      margin: 15px 0 19px;
+      padding: 9px 14px;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--surface);
+    }
+    .eq-box .katex-display { margin: .45em 0; }
+    .compare-card .eq-box { margin: 10px 0; }
+    .compare-card .katex-display { overflow-x: auto; overflow-y: hidden; }
+
+    .content figure {
+      margin: 28px 0 36px;
+      padding: clamp(10px, 2vw, 20px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: 0 8px 22px #22282108;
+    }
+    .content figure img { display: block; width: 100%; height: auto; }
+    .content figcaption { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--ink-muted); font-size: 13px; line-height: 1.6; }
+    .content figcaption > strong:first-child { display: block; margin-bottom: 4px; }
+    .figure-source { display: inline-block; margin-top: 9px; color: var(--accent-dark); font-size: 12px; font-weight: 650; text-underline-offset: 3px; }
+
+    .method-example { --one:#315b49; --two:#f1c488; --rail:#f2f2e9; }
+    .method-example .example-heading { margin:0 0 10px; color:var(--ink); font:500 clamp(19px,2vw,24px)/1.2 var(--display); }
+    .example-legend { display:flex; align-items:center; flex-wrap:wrap; gap:6px 18px; font:13px/1.5 var(--sans); color:var(--ink-muted); }
+    .example-legend span { display:inline-flex; align-items:center; gap:6px; }
+    .example-legend i { width:12px; height:12px; border-radius:2px; background:var(--one); }
+    .example-legend i.token-two { background:var(--two); }
+    .example-rows { margin-top:18px; display:grid; gap:10px; }
+    .example-row { display:grid; grid-template-columns:minmax(105px,.7fr) minmax(0,2fr) minmax(82px,.54fr); align-items:center; gap:12px; font:14px/1.35 var(--sans); }
+    .example-bar { display:flex; height:27px; background:var(--rail); border-radius:3px; overflow:hidden; }
+    .example-bar span { display:grid; place-items:center; font-size:13px; font-variant-numeric:tabular-nums; }
+    .example-bar .one { background:var(--one); color:white; }
+    .example-bar .two { background:var(--two); color:#382a17; }
+    .example-result { font-variant-numeric:tabular-nums; font-weight:650; text-align:right; color:var(--ink); }
+    .read-cases { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin:12px 0; }
+    .read-case { padding:12px 14px; border:1px solid var(--border); background:#fafaf6; }
+    .read-case-title { color:var(--ink); font:600 14px/1.4 var(--sans); margin-bottom:10px; }
+    .read-row { display:grid; grid-template-columns:7.4em minmax(0,1fr) 3.1em; align-items:center; gap:6px; margin:6px 0; font:13px/1.4 var(--sans); }
+    .read-track { height:12px; display:flex; background:#e6e9e1; border-radius:2px; overflow:hidden; }
+    .read-track i { height:100%; width:var(--value); background:var(--one); }
+    .read-track .read-correction { background:#d79947; }
+    .read-track .read-exact { background:#646e79; }
+    .read-number { text-align:right; font-variant-numeric:tabular-nums; }
+    @media(max-width:680px){ .read-cases { grid-template-columns:1fr; gap:8px; } }
+    @media(max-width:600px) {
+      .example-row { grid-template-columns:1fr auto; gap:4px 8px; }
+      .example-row .example-bar { grid-column:1 / -1; grid-row:2; }
+      .example-result { grid-row:1; grid-column:2; }
+    }
+    .forward-figure { --exact: #345847; --approx: #9a5728; --wire: #909a86; }
+    .forward-figure .flow-title { font: 500 clamp(19px,2.3vw,25px)/1.16 var(--display); color: var(--ink); }
+    .forward-figure .flow-copy { margin: 6px 0 0; max-width: 54ch; font: 14px/1.5 var(--sans); color: var(--ink-body); }
+    .flow-route { display: flex; align-items: center; gap: clamp(18px,4vw,40px); justify-content: center; }
+    .flow-route-copy { max-width: 39ch; }
+    .flow-map { width: 166px; flex: none; display: block; }
+    .flow-key { list-style: none; display: flex; flex-wrap: wrap; gap: 5px 12px; margin: 10px 0 0; padding: 0; }
+    .flow-key li { display: inline-flex; align-items: center; gap: 5px; margin: 0; font: 12px/1.4 var(--sans); }
+    .flow-chip { width: 10px; height: 10px; border-radius: 2px; }
+    .flow-chip.exact { background: var(--exact); }
+    .flow-chip.approx { background: #e8af70; border: 1px solid #ba8147; }
+    .flow-chip.pruned { border: 1px dashed #808574; }
+    .flow-branches { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .flow-branch { padding: 15px 18px 16px; border-top: 3px solid var(--exact); background: #eef3ed; }
+    .flow-branch.approx { border-color: var(--approx); background: #faf1e6; }
+    .flow-branch .flow-title { color: var(--exact); }
+    .flow-branch.approx .flow-title { color: #784321; }
+    .flow-branch strong { color: inherit; }
+    .flow-figure-wire { width: 100%; height: 28px; display: block; fill: none; }
+    .flow-figure-wire path { stroke: var(--wire); stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+    .flow-merge { padding: 12px 16px; text-align: center; border-block: 1px solid var(--border); background: #f7f7f0; }
+    .flow-merge .flow-copy { margin-inline: auto; max-width: 60ch; }
+    .forward-figure figcaption { border: 0; padding: 0; }
+    .forward-figure figcaption > strong:first-child { display: inline; }
+    .flow-weight-example { display: flex; align-items: center; gap: 10px; margin-top: 12px; font: 12px/1.4 var(--sans); color: #445547; }
+    .flow-weight-example svg { display: block; width: 76px; flex: none; }
+    @media(max-width:600px) {
+      .flow-route { flex-direction: column; align-items: flex-start; gap: 8px; }
+      .flow-map { width: 150px; align-self: center; }
+      .flow-route-copy { max-width: none; }
+      .flow-branches { grid-template-columns: 1fr; gap: 8px; margin-left: 9px; padding-left: 14px; border-left: 1px solid var(--wire); }
+      .flow-branch { position: relative; padding: 12px 14px; }
+      .flow-branch::before { content: ""; position: absolute; top: 19px; right: 100%; width: 14px; border-top: 1px solid var(--wire); }
+      .flow-figure-wire { display: none; }
+      .flow-route { padding-bottom: 14px; }
+      .flow-merge { margin-top: 12px; text-align: left; }
+    }
+
+    .notation-table { min-width: 0; table-layout: fixed; }
+    .notation-table th, .notation-table td { text-align: left; white-space: normal; vertical-align: top; }
+    .notation-table th:first-child { width: 34%; }
+    .notation-table tbody th { font-weight: 500; }
+    .content .notation-source { font-size: 0.88em; color: var(--ink-muted); }
+
+    @media (max-width: 560px) {
+      .notation-table th, .notation-table td { padding: 8px; }
+      .notation-table th:first-child { width: 36%; }
+      .notation-table .katex { font-size: 1em; }
+    }
+
+    /* Benchmark controls and data */
+    .table-wrap { margin: 0 0 25px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th:first-child, td:first-child, th.left, td.left { text-align: left; }
+    thead th { background: var(--bg-subtle); color: var(--ink); font-size: 11.5px; font-weight: 700; }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr.highlight-fast { background: #edf2eb; font-weight: 600; }
+    tbody tr.highlight-full { background: #fff6eb; font-weight: 600; }
+    .model-detail { color: var(--ink-muted); font-size: 11px; }
+    .delta-pos { color: var(--green); font-weight: 650; font-size: 11.5px; }
+    .best { color: var(--accent-dark); font-weight: 750; }
+
+    .bib-wrap { overflow: hidden; border: 1px solid #38443a; border-radius: var(--radius); background: #252e28; color: #edf2eb; }
+    .bib-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 16px; border-bottom: 1px solid #485a4d; }
+    .bib-label { color: #ced9ce; font: 500 12px/1.5 var(--mono); }
+    .copy-btn {
+      padding: 5px 9px;
+      border: 1px solid #6c8072;
+      border-radius: 6px;
+      background: #354b40;
+      color: #fff;
+      font: 650 12px/1.5 var(--sans);
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: #37517f; }
+    .bib-wrap pre { margin: 0; padding: 16px; overflow-x: auto; font: 12px/1.7 var(--mono); }
+    footer { border-top: 1px solid var(--border); color: var(--ink-muted); font-size: 12px; }
+    .footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 20px; padding-block: 22px; }
+    .footer-inner a { color: var(--accent-dark); text-decoration: none; font-weight: 650; }
+    .footer-inner a:hover { text-decoration: underline; }
+
+    @media (max-width: 1020px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-card { padding: 21px 18px 22px; }
+      .kpi-card:nth-child(odd) { padding-left: 0; border-left: 0; }
+      .kpi-card:nth-child(even) { padding-right: 0; }
+      .kpi-card:nth-child(n+3) { border-top: 1px solid var(--border); }
+      .page-grid { grid-template-columns: 166px minmax(0, 1fr); }
+    }
+    @media (max-width: 780px) {
+      .hero-inner { padding-block: 36px; }
+      .title-detail { max-width: 23ch; }
+      .attention-visual { justify-self: start; max-width: 410px; }
+      .attention-mask { aspect-ratio: 1.52; }
+      .page-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 36px; }
+      .toc { position: static; max-height: none; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+      .toc-title { margin-bottom: 6px; }
+      .toc ul { display: flex; flex-wrap: wrap; gap: 3px 8px; }
+      .toc a, .toc a[aria-current] { padding: 5px 7px; border: 0; border-radius: 4px; }
+      .toc .sub { display: none; }
+    }
+    @media (max-width: 560px) {
+      :root { --anchor-offset: 100px; }
+      body { font-size: 15px; }
+      .topbar-inner { min-height: 0; flex-direction: column; align-items: flex-start; gap: 0; padding-top: 8px; }
+      .brand { min-height: 31px; }
+      .topnav { width: 100%; justify-content: space-between; gap: 8px; }
+      .topnav a { font-size: 12px; }
+      .title { margin-bottom: 17px; }
+      .title-name { margin-bottom: 8px; }
+      .eyebrow { margin-bottom: 14px; font-size: 10px; }
+      .subtitle { font-size: 14px; }
+      .kpi-card { padding-inline: 13px; }
+      .kpi-val { font-size: clamp(23px, 6.6vw, 33px); }
+      .kpi-label, .kpi-sub { font-size: 11px; }
+      .compare-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .btn { transition: none; }
+    }
+
+
+.toc a.active {background:#e8eee5;color:var(--accent-dark);border-left-color:var(--accent)}
+
+    .topbar {background:#faf9f5f5;border-bottom-color:var(--border)}
+    .brand-mark {background:conic-gradient(#789483 0 25%,#234432 25% 50%,#4d7056 50% 75%,#b5c6ad 75%)}
+    .metrics {background:#f2f2ea;border-block:1px solid var(--border)}
+    .kpi-val {font-weight:400}
+    .content section > p,.callout p {font:18px/1.68 var(--display);max-width:70ch}
+    h2 {font-weight:400}
+    .content figure,.compare-card,.table-wrap,.eq-box {box-shadow:none;border-radius:4px}
+    .content figure {padding:clamp(12px,2vw,24px)}
+    .compare-card p,.content figcaption {line-height:1.65}
+    .callout {border-radius:0}
+    .page-grid {max-width:1160px}
+    @media(max-width:780px){.title-detail {max-width:32ch}}
+    @media(max-width:560px){.title-name{font-size:clamp(44px,11vw,60px)}.content section > p,.callout p {font-size:17px}.kpi-val {white-space:normal}}
+
+    .latency-profile figcaption {border:0;margin:0 0 14px;padding:0}
+    .latency-series {display:grid;grid-template-columns:7.2em minmax(20px,1fr) 5em;align-items:center;gap:8px;margin:7px 0;font:600 13px/1.6 var(--sans)}
+    .latency-series b {text-align:right;font-variant-numeric:tabular-nums}
+    .latency-series i {display:block;height:12px;background:#56655b}
+    .latency-series:nth-of-type(2) i {background:#487957}
+    .latency-series:nth-of-type(3) i {background:#936a43}
+    .profile-protocol {border-block:1px solid var(--border);padding:12px 0}
+    .profile-protocol summary {cursor:pointer;color:var(--accent-dark);font-weight:600}
+    .profile-protocol p {margin:12px 0}
+    .attention-costs {width:100%;min-width:0;font-variant-numeric:tabular-nums}
+    .attention-costs caption {text-align:left;padding:12px;line-height:1.5}
+    .attention-costs th:first-child {white-space:normal}
+    .attention-costs td {vertical-align:top}
+    .attention-costs small {display:block;font-size:.9em}
+    .stage-profile small { font-weight:normal; color:var(--ink-muted); margin-top:2px; }
+    .stage-profile .substage th { padding-left:1.5rem; font-weight:500; }
+    .attention-costs .saving {color:#336344}
+    .attention-costs .cost {color:#85502e}
+    .attention-costs tfoot {font-weight:700;background:var(--bg-subtle)}
+    @media(max-width:560px){.attention-costs td,.attention-costs th {padding:8px 5px}}
+
+    /* Three-level progression cards and clean lists */
+    .ladder-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 22px 0 28px; }
+    .ladder-card { padding: 16px 17px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); }
+    .ladder-card.fast { border-color: #c1cdbd; background: #f1f4ed; }
+    .ladder-card.full { border-color: #dec8ac; background: #fbf4ea; }
+    .ladder-step { font: 700 11px/1.4 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); margin-bottom: 6px; }
+    .ladder-card.fast .ladder-step { color: var(--accent-dark); }
+    .ladder-card.full .ladder-step { color: var(--amber); }
+    .ladder-title { font: 700 15px/1.35 var(--sans); color: var(--ink); margin-bottom: 6px; }
+    .ladder-card p { margin: 0; font: 13.5px/1.58 var(--sans); color: var(--ink-body); }
+    .key-list { margin: 14px 0 20px; padding-left: 1.3em; max-width: 70ch; }
+    .key-list li { margin-bottom: 8px; font: 17px/1.64 var(--display); color: var(--ink-body); }
+    .key-list li:last-child { margin-bottom: 0; }
+    .taylor-table th, .taylor-table td { text-align: left; white-space: normal; vertical-align: top; line-height: 1.55; }
+    .taylor-table td:first-child, .taylor-table th:first-child { width: 22%; }
+    .tier-tag { display: inline-block; padding: 1px 6px; border-radius: 3px; font: 700 10.5px/1.45 var(--sans); letter-spacing: .04em; text-transform: uppercase; vertical-align: 1px; margin-left: 4px; }
+    .tier-tag.fast { background: #e3ece0; color: var(--accent-dark); }
+    .tier-tag.full { background: #f5e5d0; color: #854714; }
+    @media(max-width:780px){ .ladder-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body id="top">
+  <a class="skip-link" href="#overview">Skip to article</a>
+
+  <!-- Sticky Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner shell">
+      <a class="brand" href="#">
+        <span class="brand-mark" aria-hidden="true"></span>
+        FacetAttn
+      </a>
+      <nav class="topnav">
+        <a href="#overview">Overview</a>
+        <a href="#observation">Observation</a>
+        <a href="#method">Method</a>
+        <a href="#experiments">Experiments</a>
+        <a href="#citation">Citation</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero" style="margin-bottom: 0;">
+    <div class="hero-inner shell">
+      <div class="hero-copy">
+      <div class="eyebrow">Research Blog &middot; Training-Free Video Attention</div>
+      <h1 class="title"><span class="title-name">FacetAttn</span> <span class="title-detail">Query-Conditioned Value Compensation for High-Sparsity Video Attention</span></h1>
+<div class="meta-row">
+        <span><strong>Xuzhe Zheng</strong></span>
+        <span>Wan 2.1 (720p) &amp; HunyuanVideo (544p)</span>
+        <span>Training-Free &middot; Drop-In Operator</span>
+      </div>
+      <p class="subtitle">When sparse attention approximates skipped blocks with a single static mean value, every query reads the same summary. FacetAttn instead builds query-conditioned key and value summaries (&ldquo;facets&rdquo;) for each group of queries, reaching 2.09&times; faster DiT inference at 90% sparsity with higher video fidelity.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#experiments">Jump to Results</a>
+        <a class="btn" href="#method">How It Works</a>
+        <a class="btn" href="#citation">Cite / BibTeX</a>
+      </div>
+
+      </div>
+    </div>
+  </section>
+  <div class="metrics">
+    <div class="shell">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-val accent">90%</div>
+          <div class="kpi-label">Video Attention Sparsity</div>
+          <div class="kpi-sub">Only 10% of video-token pairs evaluated exactly during sparse steps</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val">2.09&times;</div>
+          <div class="kpi-label">Faster Diffusion Transformer (DiT)</div>
+          <div class="kpi-sub">FacetAttn-Fast vs. dense attention on Wan 2.1 (720p, six-prompt mean)</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val amber">+2.7 <span class="kpi-unit">to</span> +4.8 <span class="kpi-unit">dB</span></div>
+          <div class="kpi-label">PSNR Gain vs. Static-Mean Baseline</div>
+          <div class="kpi-sub">Higher agreement with Dense reference videos than SVG-EAR on Wan 2.1 &amp; HunyuanVideo</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val">Training-Free</div>
+          <div class="kpi-label">Drop-In Sparse Operator</div>
+          <div class="kpi-sub">Zero finetuning or calibration; works on Wan 2.1 &amp; HunyuanVideo</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <div class="page-grid shell">
+    <!-- Left Sticky TOC -->
+    <aside class="toc" aria-label="Table of contents">
+      <div class="toc-title">On this page</div>
+      <ul>
+        <li><a href="#overview">Overview &amp; big idea</a></li>
+        <li><a href="#observation">1. Why Static Means Fail</a></li>
+        <li class="sub"><a href="#obs-decomp">Weight isn’t enough</a></li>
+        <li class="sub"><a href="#obs-evidence">Values depend on the query</a></li>
+        <li><a href="#method">2. FacetAttn Method</a></li>
+        <li class="sub"><a href="#method-facet">1. Facet at the centroid</a></li>
+        <li class="sub"><a href="#method-fast">2. Fast: mixing &amp; weight fix</a></li>
+        <li class="sub"><a href="#method-full">3. Full: 1st-order adaptation</a></li>
+        <li class="sub"><a href="#method-routing-merge">4. Routing, merge &amp; self-fix</a></li>
+        <li><a href="#experiments">3. Experimental Results</a></li>
+        <li class="sub"><a href="#exp-e2e">Video quality &amp; DiT latency</a></li>
+        <li class="sub"><a href="#exp-profile">Fast vs. Full cost breakdown</a></li>
+        <li class="sub"><a href="#exp-visual">Latent error by step</a></li>
+        <li><a href="#future-work">Future work</a></li>
+        <li><a href="#citation">Citation</a></li>
+      </ul>
+    </aside>
+
+    <!-- Editorial Article -->
+    <article class="content">
+      <section id="overview">
+        <div class="section-tag">Overview</div>
+        <h2>The static-summary bottleneck in sparse attention</h2>
+        <p>Video diffusion transformers refine 67,000&ndash;75,000 tokens over dozens of denoising steps. Because dense self-attention compares every query against every key, doubling the token count quadruples the attention cost. To avoid this quadratic scaling without retraining, block-sparse methods group similar tokens into query clusters and key clusters so GPUs can run dense attention on only the selected blocks (e.g., <a href="https://arxiv.org/abs/2505.18875">SVG2</a>).</p>
+        <p>At high sparsity (such as 90%), dropping the remaining 90% of blocks degrades video quality. Recent <strong>exact-or-approximate</strong> methods therefore compensate for skipped blocks instead of discarding them. Whether a method summarizes each skipped key block by its unweighted centroid (<a href="https://arxiv.org/abs/2608.26965">ClusterAttention</a>, <a href="https://arxiv.org/abs/2603.08982">SVG-EAR</a>, <a href="https://arxiv.org/abs/2611.10448">ESTRA</a>), reuses block-mean proxy summaries inside online softmax (<a href="https://arxiv.org/abs/2607.24027">Sol-Attn</a>), or expands around the unweighted block mean (<a href="https://arxiv.org/abs/2602.01077">PISA</a>), the default building block is a query-independent summary built in key space: the unweighted mean key $\bar k_b$ and mean value $\bar v_b$.</p>
+        <p>Collapsing a cluster under uniform weights introduces errors on both sides of attention. It biases the key summary $\bar k_b$ used to score the block, and even when each query assigns a different weight to that block, <strong class="key-claim">every query still reads the same value $\bar v_b$ from it</strong>. In exact attention, softmax concentrates on different tokens inside a key cluster depending on which query is attending, so different queries effectively see different <strong>facets</strong> of the same cluster. <strong>FacetAttn</strong> replaces static uniform means with query-conditioned summaries in two tiers:</p>
+
+        <div class="ladder-grid" aria-label="Comparison of compensation tiers">
+          <div class="ladder-card">
+            <div class="ladder-step">Prior Paradigm &middot; Static</div>
+            <div class="ladder-title">Static Mean ($\bar k_b, \bar v_b$)</div>
+            <p>Each skipped key cluster is summarized once under uniform weights into a static key $\bar k_b$ and static value $\bar v_b$. Every query scores and reads the same unweighted averages.</p>
+          </div>
+          <div class="ladder-card fast">
+            <div class="ladder-step">FacetAttn-Fast &middot; Cluster Facet + Per-Query Mix</div>
+            <div class="ladder-title">Cluster-Level KV Facet ($\kappa_{ab}, \nu_{ab}$)</div>
+            <p>Each query cluster scans real keys once at its centroid $\bar q_a$ to form a shared key&ndash;value facet $(\kappa_{ab}, \nu_{ab})$ per cluster. Each individual query $q_i$ then computes its own mixing weights $\pi_{ib}$ across clusters, paired with a variance weight correction.</p>
+          </div>
+          <div class="ladder-card full">
+            <div class="ladder-step">FacetAttn-Full &middot; + Within-Cluster 1st-Order</div>
+            <div class="ladder-title">Within-Cluster Adaptation ($+ J_a \delta_i$)</div>
+            <p>Also updates the value read inside each skipped cluster: applies a damped value&ndash;key covariance term to track how $q_i$ shifts attention among tokens within each cluster as it moves away from $\bar q_a$.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================== -->
+      <!-- PART 1: CORE OBSERVATION -->
+      <!-- ================================================================== -->
+      <section id="observation">
+        <div class="section-tag">Part 1 &middot; Core Observation</div>
+        <h2>Why static mean values break down at high sparsity</h2>
+
+        <h3 id="obs-decomp">Getting the block weight right isn’t enough</h3>
+        <p>Fix a single query $q_i$. Sparse attention splits all keys into two sets: the keys $E$ evaluated <strong>exactly</strong>, and the remaining keys $R$ <strong>omitted</strong> from exact attention. Each key $j$ has unnormalized softmax weight $w_{ij} = \exp(q_i^\top k_j / \sqrt{d})$. Let $Z_{E,i}, Z_{R,i}$ be the summed weights on $E$ and $R$, and let $\mu_{E,i}, \mu_{R,i}$ be their attention-weighted mean values. Defining the omitted attention share as $\alpha_i = Z_{R,i} / (Z_{E,i} + Z_{R,i})$, the exact dense output is a two-way mixture:</p>
+        <div class="eq-box">
+          $$o_i = (1 - \alpha_i)\,\mu_{E,i} + \alpha_i\,\mu_{R,i}.$$
+        </div>
+        <p>Replacing $(\alpha_i, \mu_{R,i})$ with estimates $(\hat\alpha_i, \hat\mu_{R,i})$ yields the exact error decomposition:</p>
+        <div class="eq-box">
+          $$\hat o_i - o_i = \underbrace{(\hat\alpha_i - \alpha_i)(\mu_{R,i} - \mu_{E,i})}_{\text{mass error (wrong weight)}} \;+\; \underbrace{\hat\alpha_i(\hat\mu_{R,i} - \mu_{R,i})}_{\text{conditional value error (wrong value)}}.$$
+        </div>
+        <p>Prior compensation work mostly targets the first term, estimating how much attention mass $\alpha_i$ falls on skipped blocks. At 90% sparsity, $\alpha_i$ is large, so <strong class="key-claim">even a perfect weight estimate cannot stop a biased value $\hat\mu_{R,i}$ from leaking directly into the output</strong>.</p>
+
+        <h3 id="obs-evidence">Omitted cluster values depend strongly on the query</h3>
+        <p>We measured this effect across 200 production-clustered states at 10% exact density (100 states on Wan 2.1 and 100 on HunyuanVideo, spanning two prompts, five denoising steps, and shallow-to-deep layers). Grouping omitted key clusters into five bins from the lowest-weight 20% to the top-weight 20%, the static unweighted mean $\bar v_b$ misses what each query cluster actually reads across every group (Figure 1a), with a mean relative $L_2$ error of <strong>29.6%</strong> on Wan and <strong>29.1%</strong> on HunyuanVideo overall. Relative error is naturally larger in the lowest-weight bins (which retain more heterogeneous clusters where softmax concentrates on a few tokens, while high-weight blocks with high value variance are already routed to exact attention). Even in the highest-weight top 20% of omitted blocks, however, the static mean is still off by <strong>18.1%</strong> on Wan and <strong>24.3%</strong> on HunyuanVideo, confirming that the bias is not confined to negligible tail clusters.</p>
+        <p>To measure how much of this bias reaches the attention output, we held the 10% exact blocks and per-query cluster weights fixed and varied only how token values are averaged inside each omitted cluster (Figure 1b). Median normalized MSE drops monotonically from the <strong>static mean</strong> (<code>1.00</code>), to weighting by <strong>one global query</strong> (the mean of all queries in the head, still sharing one vector per key cluster: <code>0.86 / 0.53</code>), to weighting <strong>per query cluster</strong> (<strong>FacetAttn-Fast</strong>: <strong>0.56 / 0.29</strong>), to exact <strong>per-query</strong> averages (the oracle target for <strong>FacetAttn-Full</strong>: <code>0.22 / 0.17</code>). Switching from either the static mean or one global query to per-query-cluster summaries improves <strong>100/100 states on both models</strong>.</p>
+        <figure>
+          <picture><source media="(max-width: 680px)" srcset="assets/observation-reader-value-mobile.png"><img id="fig1-img" src="assets/observation_reader_value.png" alt="Two-panel observation across 100 Wan 2.1 and 100 HunyuanVideo states at 10% exact density. Panel a shows relative L2 error of the static mean across five attention-weight groups from lowest 20% to top 20%, remaining 18.1% on Wan and 24.3% on HunyuanVideo in the top 20%. Panel b shows median normalized attention-output MSE falling monotonically across Static mean (1.00), One global query (0.86/0.53), Per query cluster Fast (0.56/0.29), and Per query Oracle (0.22/0.17)." /></picture>
+          <figcaption id="fig1-caption"><strong>Figure 1. Static mean errors persist in high-weight blocks, and query-conditioned values cut attention MSE (200 states at 10% exact density: 100 Wan 2.1 + 100 HunyuanVideo).</strong> <em>(a)</em> Mean relative $L_2$ error of the static unweighted mean $\bar v_b$ against each query cluster’s weighted value (shaded: $\pm 1.96\,\text{SE}$), grouped by omitted cluster attention weight from lowest 20% to top 20%. <em>(b)</em> Holding exact blocks and per-query cluster weights fixed, refining within-cluster value conditioning from static mean to one global query, per query cluster (Fast), and per-query oracle lowers median attention-output MSE on both models.</figcaption>
+          <a class="figure-source" target="_blank" rel="noopener" href="assets/observation_reader_value.png">Open full-size figure ↗</a>
+        </figure>
+      </section>
+
+      <!-- ================================================================== -->
+      <!-- PART 2: METHOD -->
+      <!-- ================================================================== -->
+      <section id="method">
+        <div class="section-tag">Part 2 &middot; Method</div>
+        <h2>How FacetAttn recovers what each query reads</h2>
+        <p>For any query $q_i$, exact dense self-attention can be written as a weighted average over key clusters $B_b$:</p>
+        <div class="eq-box">
+          $$o_i = \frac{\sum_b Z_b(q_i)\,\mu_b(q_i)}{\sum_b Z_b(q_i)}, \qquad Z_b(q_i) = \sum_{j \in B_b} e^{s q_i^\top k_j}, \qquad \mu_b(q_i) = \sum_{j \in B_b} \frac{e^{s q_i^\top k_j}}{Z_b(q_i)} v_j,$$
+        </div>
+        <p>where $s = 1/\sqrt{d}$ scales the dot product. Every key cluster therefore supplies two quantities to query $q_i$: its total unnormalized weight $Z_b(q_i)$ and its attention-weighted value $\mu_b(q_i)$. Exact blocks evaluate both directly on the GPU. FacetAttn’s goal is to reconstruct both quantities for the remaining blocks without scoring every token pair.</p>
+
+        <figure id="fig-forward" class="forward-figure">
+          <div class="flow-route">
+            <svg class="flow-map" viewBox="0 0 144 84" role="img" aria-label="Rows group queries. Each column contains the keys and values of one group of tokens. Cells mark exact, approximated or pruned blocks.">
+            <g font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#4c554a" text-anchor="middle"><text x="78" y="13">Key clusters</text><text transform="translate(19 50) rotate(-90)">Query clusters</text></g>
+            <rect x="30" y="22" width="17" height="12" rx="2" fill="#345847"/><rect x="50" y="22" width="17" height="12" rx="2" fill="#345847"/><rect x="70" y="22" width="17" height="12" rx="2" fill="#e8af70" stroke="#ba8147"/><rect x="90" y="22" width="17" height="12" rx="2" fill="#e8af70" stroke="#ba8147"/><rect x="110" y="22" width="17" height="12" rx="2" fill="none" stroke="#808574" stroke-dasharray="3 2"/><rect x="30" y="37" width="17" height="12" rx="2" fill="#e8af70" stroke="#ba8147"/><rect x="50" y="37" width="17" height="12" rx="2" fill="#345847"/><rect x="70" y="37" width="17" height="12" rx="2" fill="#345847"/><rect x="90" y="37" width="17" height="12" rx="2" fill="none" stroke="#808574" stroke-dasharray="3 2"/><rect x="110" y="37" width="17" height="12" rx="2" fill="#e8af70" stroke="#ba8147"/><rect x="30" y="52" width="17" height="12" rx="2" fill="none" stroke="#808574" stroke-dasharray="3 2"/><rect x="50" y="52" width="17" height="12" rx="2" fill="#e8af70" stroke="#ba8147"/><rect x="70" y="52" width="17" height="12" rx="2" fill="#345847"/><rect x="90" y="52" width="17" height="12" rx="2" fill="#345847"/><rect x="110" y="52" width="17" height="12" rx="2" fill="#e8af70" stroke="#ba8147"/><rect x="30" y="67" width="17" height="12" rx="2" fill="#e8af70" stroke="#ba8147"/><rect x="50" y="67" width="17" height="12" rx="2" fill="none" stroke="#808574" stroke-dasharray="3 2"/><rect x="70" y="67" width="17" height="12" rx="2" fill="#e8af70" stroke="#ba8147"/><rect x="90" y="67" width="17" height="12" rx="2" fill="#e8af70" stroke="#ba8147"/><rect x="110" y="67" width="17" height="12" rx="2" fill="#345847"/>
+          </svg>
+            <div class="flow-route-copy">
+              <div class="flow-title">Route the blocks</div>
+              <p class="flow-copy">Group similar queries and keys separately in each head. Spend the 10% exact-pair budget on the highest-risk blocks across the layer, then prune negligible tail blocks per query cluster.</p>
+              <ul class="flow-key" aria-label="Block types"><li><span aria-hidden="true" class="flow-chip exact"></span>Exact (10% pairs)</li><li><span aria-hidden="true" class="flow-chip approx"></span>Approximated ($R_a$)</li><li><span aria-hidden="true" class="flow-chip pruned"></span>Pruned</li></ul>
+            </div>
+          </div>
+          <svg class="flow-figure-wire" aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none"><path d="M50 0V13 M25 27V13H75V27"/></svg>
+          <div class="flow-branches">
+            <div class="flow-branch">
+              <div class="flow-title">Exact blocks</div>
+              <p class="flow-copy">Score every query&ndash;key pair densely on the GPU to obtain exact weights $Z_{E,i}$ and exact values $\mu_{E,i}$.</p>
+              <div class="flow-weight-example"><svg viewBox="0 0 60 35" aria-hidden="true"><rect x="1" y="1" width="12" height="9" rx="1.4" fill="#345847" opacity="0.24"/><rect x="16" y="1" width="12" height="9" rx="1.4" fill="#345847" opacity="0.55"/><rect x="31" y="1" width="12" height="9" rx="1.4" fill="#345847" opacity="0.93"/><rect x="46" y="1" width="12" height="9" rx="1.4" fill="#345847" opacity="0.38"/><rect x="1" y="13" width="12" height="9" rx="1.4" fill="#345847" opacity="0.78"/><rect x="16" y="13" width="12" height="9" rx="1.4" fill="#345847" opacity="0.28"/><rect x="31" y="13" width="12" height="9" rx="1.4" fill="#345847" opacity="0.4"/><rect x="46" y="13" width="12" height="9" rx="1.4" fill="#345847" opacity="0.66"/><rect x="1" y="25" width="12" height="9" rx="1.4" fill="#345847" opacity="0.41"/><rect x="16" y="25" width="12" height="9" rx="1.4" fill="#345847" opacity="0.91"/><rect x="31" y="25" width="12" height="9" rx="1.4" fill="#345847" opacity="0.26"/><rect x="46" y="25" width="12" height="9" rx="1.4" fill="#345847" opacity="0.55"/></svg><span>Token weights inside<br>one exact block</span></div>
+            </div>
+            <div class="flow-branch approx">
+              <div class="flow-title">Approximated blocks</div>
+              <p class="flow-copy">Score the real keys <strong>once at each query centroid $\bar q_a$</strong> to form tailored key and value summaries $(\kappa_{ab}, \nu_{ab})$.</p>
+              <p class="flow-copy"><strong>FacetAttn-Fast</strong> mixes these summaries per query and corrects their total weight using key variance.</p>
+              <p class="flow-copy"><strong>FacetAttn-Full</strong> adds a first-order value&ndash;key covariance shift for each query’s offset $\delta_i = q_i - \bar q_a$.</p>
+            </div>
+          </div>
+          <svg class="flow-figure-wire" aria-hidden="true" viewBox="0 0 100 28" preserveAspectRatio="none"><path d="M25 0V13H75V0 M50 13V27"/></svg>
+          <div class="flow-merge">
+            <div class="flow-title">Merge &amp; self-attention repair</div>
+            <p class="flow-copy">Combine exact and approximated outputs in proportion to their weights, and restore each token’s exact self-attention pair $(i,i)$ if it was outside the exact mask.</p>
+          </div>
+          <figcaption><strong>Figure 2. One FacetAttn forward pass.</strong> Rows are query clusters ($A_a$) and columns are key clusters ($B_b$, carrying their paired values). Dashed cells are pruned and skipped. Both variants share the same exact blocks and differ only in whether they apply the per-query within-cluster value adaptation.</figcaption>
+        </figure>
+
+        <h3 id="method-facet">Step 1: Build a query-conditioned facet at the centroid</h3>
+        <p>Consider a two-token key cluster whose values are $1$ and $0$. Suppose Query Cluster A favors Token 1 in a 3:1 ratio, while Query Cluster B favors Token 2 in a 1:3 ratio. No single static vector can serve both: the unweighted mean returns $0.50$ to everyone and misses both clusters. Evaluating softmax at each query centroid returns $0.75$ to Cluster A and $0.25$ to Cluster B, giving two distinct <strong>facets</strong> of the same key cluster.</p>
+        <figure class="method-example" id="example-summary" aria-labelledby="example-summary-title">
+          <div class="example-heading" id="example-summary-title">Same two-token cluster, two different query facets</div>
+          <div class="example-legend"><span><i aria-hidden="true"></i>Token 1 &middot; value 1</span><span><i aria-hidden="true" class="token-two"></i>Token 2 &middot; value 0</span></div><div class="example-rows"><div class="example-row"><span>Static mean</span><div class="example-bar"><span class="one" style="width:50%">&frac12;</span><span class="two" style="width:50%">&frac12;</span></div><span class="example-result">Value 0.50</span></div><div class="example-row"><span>Query cluster A</span><div class="example-bar"><span class="one" style="width:75%">&frac34;</span><span class="two" style="width:25%">&frac14;</span></div><span class="example-result">Value 0.75</span></div><div class="example-row"><span>Query cluster B</span><div class="example-bar"><span class="one" style="width:25%">&frac14;</span><span class="two" style="width:75%">&frac34;</span></div><span class="example-result">Value 0.25</span></div></div>
+          <figcaption>Bar widths show each token’s weight in the cluster average. A single static mean (0.50) cannot match two query clusters that attend to opposite tokens inside the same key cluster.</figcaption>
+        </figure>
+        <p>For each query cluster $A_a$ and each retained omitted key cluster $b \in R_a$, FacetAttn evaluates softmax once at the query centroid $\bar q_a$. Writing $Z_{ab} = Z_b(\bar q_a)$ and $p_{bj}(\bar q_a) = e^{s\bar q_a^\top k_j}/Z_{ab}$, it builds a value summary $\nu_{ab}$ and a key summary $\kappa_{ab}$:</p>
+        <div class="eq-box">$$\nu_{ab} = \sum_{j \in B_b} p_{bj}(\bar q_a)\,v_j, \qquad \kappa_{ab} = \sum_{j \in B_b} p_{bj}(\bar q_a)\,k_j.$$</div>
+        <p>Because this scan runs once per query cluster rather than per query, its cost is amortized across every query in $A_a$. Replacing uniform weights $1/|B_b|$ with the centroid softmax distribution $p_b(\bar q_a)$ improves both values and keys at the same time:</p>
+        <div class="callout">
+          <div class="callout-title">Keys benefit from the same weighting</div>
+          <p>Although tokens are clustered in key space (so static value bias is the most visible source of error), softmax still concentrates on a subset of keys inside $B_b$. Using the unweighted mean key $\bar k_b$ underestimates cluster weight by Jensen’s inequality and points the weight gradient in the wrong direction. Evaluating under $p_b(\bar q_a)$ gives <strong class="key-claim">exact local alignment for both key and value at $\bar q_a$</strong>: $\nu_{ab} = \mu_b(\bar q_a)$ removes zeroth-order value bias, while $\kappa_{ab}$ and $Z_{ab}$ match the true log weight ($\log Z_{ab}$) and its exact first-order slope ($\nabla_q \log Z_b(\bar q_a) = s\kappa_{ab}$). In Step 2, the weighted key variance $\sigma^2_{ab}$ also captures its second-order curvature ($\nabla_q^2 \log Z_b(\bar q_a) = s^2 \mathrm{Cov}_{p_b(\bar q_a)}(k,k)$).</p>
+        </div>
+
+        <div class="compare-grid">
+          <div class="compare-card">
+            <span class="compare-badge badge-gray">Static-Mean Compensation (Prior Paradigm)</span>
+            <div class="eq-box">
+              $$\widehat\mu_{R,i}^{\rm static} = \frac{\sum_{b \in R_a} |B_b|\,e^{s q_i^\top \bar k_b}\,\bar v_b}{\sum_{b \in R_a} |B_b|\,e^{s q_i^\top \bar k_b}}$$
+            </div>
+            <p>Scores clusters with the unweighted key mean $\bar k_b$ (biasing log weights and their slopes) and returns the same unweighted value $\bar v_b$ to every query, incurring zeroth-order bias even at $\bar q_a$.</p>
+          </div>
+          <div class="compare-card ours">
+            <span class="compare-badge badge-blue">Query-Conditioned Facets (FacetAttn-Fast)</span>
+            <div class="eq-box">
+              $$\mu^F_{R,i} = \sum_{b \in R_a} \pi_{ib}\,\nu_{ab}$$
+            </div>
+            <p>Each query cluster gets its own facet $(\kappa_{ab}, \nu_{ab}, Z_{ab})$, removing zeroth-order bias at $\bar q_a$ and matching the true first-order slope of each cluster’s log weight.</p>
+          </div>
+        </div>
+
+        <h3 id="method-fast">Step 2: FacetAttn-Fast (per-query mixing and weight correction)</h3>
+        <p><strong>1. Reweight summaries per query.</strong> FacetAttn-Fast operates at two different granularities. Inside each skipped key cluster, scanning all $N$ raw tokens happens once per query cluster ($O(C_Q N d)$). Once those tokens are compressed into $|R_a|$ summaries $(\kappa_{ab}, \nu_{ab})$, letting every individual query $q_i = \bar q_a + \delta_i$ score and mix the summaries across clusters costs only $O(N C_K d)$. Starting from the exact centroid weight $Z_{ab}$, we shift each cluster’s log weight along its exact first-order slope $s\kappa_{ab}$ and normalize across $R_a$:</p>
+        <div class="eq-box">$$\widehat Z_b(q_i) = Z_{ab}\exp\!\big(s\,\delta_i^\top \kappa_{ab}\big), \qquad \pi_{ib} = \frac{\widehat Z_b(q_i)}{\sum_{c \in R_a} \widehat Z_c(q_i)}, \qquad \mu^F_{R,i} = \sum_{b \in R_a} \pi_{ib}\,\nu_{ab}.$$</div>
+        <p>In implementation, precomputing the scalar bias $c_{ab} = \log Z_{ab} - s\bar q_a^\top \kappa_{ab}$ lets us write $\log \widehat Z_b(q_i) = s q_i^\top \kappa_{ab} + c_{ab}$, so all queries in $A_a$ compute $\mu^F_{R,i}$ in a single compact matrix multiply over the $|R_a|$ summaries.</p>
+
+        <p><strong>2. Correct the underestimated total weight (Jensen’s inequality).</strong> Normalizing $\widehat Z_b(q_i)$ gives the mixture value $\mu^F_{R,i}$, but blending it with the exact blocks also requires the total unnormalized weight of $R_a$. Because $\log\sum_j e^{x_j}$ is convex, linearizing around $\bar q_a$ always underestimates the true cluster weight whenever tokens inside $B_b$ shift by different amounts ($\mathbb{E}[e^X] \ge e^{\mathbb{E}[X]}$).</p>
+        <p>Consider a two-token cluster whose relative logit shifts $X_j = s\,\delta_i^\top (k_j - \kappa_{ab})$ equal $+\Delta$ and $-\Delta$. Their average shift is zero, yet their summed weight grows by $\frac{1}{2}(e^{\Delta} + e^{-\Delta}) = \cosh(\Delta)$. At $\Delta = 1$, for example, a linear estimate predicts no change ($1.00\times$) while the true weight expands by $\cosh(1) \approx 1.54\times$. Since the shift variance here is $\mathrm{Var}(X) = \Delta^2$, the effective shift amplitude is $\Delta = \sqrt{\mathrm{Var}(X)}$.</p>
+        <p>For a general cluster, $\mathrm{Var}_{p_b}(X) = s^2 \delta_i^\top \mathrm{Cov}_{p_b(\bar q_a)}(k,k)\,\delta_i$. To stay $O(d)$ without storing $d\times d$ key covariances, FacetAttn keeps only the diagonal variance $\sigma^2_{ab}$ along each coordinate: a coordinate splits token logits only where both the query moves ($\delta_{i,m}^2$) and the keys spread out ($\sigma^2_{ab,m}$), turning the variance into a dot product $s^2\langle \delta_i^{\odot 2}, \sigma^2_{ab}\rangle$. Pooling $\sigma^2_{ab}$ across retained clusters by their centroid weights $\pi^0_{ab}$ gives each query’s total effective logit variance $t_i$ ($\approx \Delta^2$) in one $O(d)$ inner product:</p>
+        <div class="eq-box">$$\begin{aligned}
+          \sigma^2_{ab} &= \sum_{j \in B_b} p_{bj}(\bar q_a)\,(k_j - \kappa_{ab})^{\odot 2}, \qquad \pi^0_{ab} = \frac{Z_{ab}}{\sum_{c \in R_a} Z_{ac}}, \\
+          t_i &= s^2 \left\langle \delta_i^{\odot 2}, \sum_{b \in R_a} \pi^0_{ab}\,\sigma^2_{ab} \right\rangle, \qquad \widehat Z_{R,i} = \cosh(\sqrt{t_i}) \sum_{b \in R_a} \widehat Z_b(q_i),
+        \end{aligned}$$</div>
+        <p>where $\odot 2$ squares each coordinate. At the centroid ($\delta_i = 0$), $t_i = 0$ and $\cosh(0) = 1$. For small offsets, $\log\cosh(\sqrt{t_i}) \approx \frac{1}{2}t_i$ matches the diagonal second-order Taylor term; for large offsets, it grows only linearly ($\sim \sqrt{t_i}$), preventing the quadratic blow-up of $\exp(t_i/2)$.</p>
+
+        <h3 id="method-full">Step 3: FacetAttn-Full (first-order value adaptation inside each cluster)</h3>
+        <p>In FacetAttn-Fast, $\mu^F_{R,i} = \sum_{b \in R_a} \pi_{ib}\,\nu_{ab}$ lets every query $q_i$ adjust the <strong>between-cluster</strong> weights $\pi_{ib}$, while the value $\nu_{ab}$ returned from <strong>inside</strong> each cluster $B_b$ stays fixed at the centroid $\bar q_a$. Reweighting $\pi_{ib}$ changes how much total weight a cluster receives, but it cannot change which tokens inside that cluster query $q_i$ favors (for example, if one key cluster mixes foreground and background tokens and $q_i$ leans toward one side). <strong>FacetAttn-Full</strong> approximates that within-cluster shift without rescanning raw tokens.</p>
+        <p>Differentiating a cluster’s weighted mean value $\mu_b(q)$ with respect to $q$ gives the <strong class="key-claim">value&ndash;key covariance</strong>:</p>
+        <div class="eq-box">$$\frac{\partial \mu_b(q)}{\partial q^\top} = s\,\mathrm{Cov}_{p_b(q)}(v, k).$$</div>
+        <p>When keys aligned with the query shift also carry distinct values, this covariance is nonzero and predicts the first-order change in the cluster average; if all tokens in the cluster share the same value, the covariance is zero.</p>
+
+        <figure class="method-example" id="example-value-shift" aria-labelledby="example-value-shift-title">
+          <div class="example-heading" id="example-value-shift-title">How FacetAttn-Full tracks a within-cluster shift</div>
+          <div class="example-legend">In a separate two-token example, weights start balanced (50%/50%) at the centroid and shift to 75%/25% at an individual query. Each bar shows the estimated cluster average.</div>
+          <div class="read-cases"><div class="read-case"><div class="read-case-title">Distinct values (1 and 0)</div><div class="read-row"><span>FacetAttn-Fast</span><span class="read-track" aria-hidden="true"><i style="--value:50.000000%"></i></span><span class="read-number">0.500</span></div><div class="read-row"><span>FacetAttn-Full</span><span class="read-track" aria-hidden="true"><i style="--value:50.000000%"></i><i class="read-correction" style="--value:23.785654%"></i></span><span class="read-number">0.738</span></div><div class="read-row"><span>Exact</span><span class="read-track" aria-hidden="true"><i class="read-exact" style="--value:75.000000%"></i></span><span class="read-number">0.750</span></div></div><div class="read-case"><div class="read-case-title">Identical values (0.5 and 0.5)</div><div class="read-row"><span>FacetAttn-Fast</span><span class="read-track" aria-hidden="true"><i style="--value:50.000000%"></i></span><span class="read-number">0.500</span></div><div class="read-row"><span>FacetAttn-Full</span><span class="read-track" aria-hidden="true"><i style="--value:50.000000%"></i><i class="read-correction" style="--value:0.000000%"></i></span><span class="read-number">0.500</span></div><div class="read-row"><span>Exact</span><span class="read-track" aria-hidden="true"><i class="read-exact" style="--value:50.000000%"></i></span><span class="read-number">0.500</span></div></div></div>
+          <figcaption>Gold marks the first-order covariance correction. With values 1 and 0, FacetAttn-Full adds +0.238 to the centroid baseline of 0.500, close to the exact shift to 0.750. With identical values, the covariance vanishes and the correction is 0.</figcaption>
+          <details class="profile-protocol"><summary>Scalar calculation behind this example</summary><p>Each panel is a scalar single-cluster example with keys $+1, -1$, scale $s = 1$, and zero for both the query centroid and covariance reference. At query $q = \ln(3)/2$, the two exponentiated logits have ratio 3:1. For values 1 and 0, the centroid value is $0.5$ and the value&ndash;key covariance is $0.5$. Since the key variance is 1, the excess log weight is $g = \log\cosh(q)$, giving the damped FacetAttn-Full estimate $0.5 + 0.5\,q / \cosh(q) \approx 0.738$. Equal token values yield zero covariance. Bars show the cluster’s weighted average before merging with exact blocks or repairing self pairs.</p></details>
+        </figure>
+
+        <p>To combine these derivatives across all retained clusters, write the exact omitted value as $\mu_R(q) = \sum_{b \in R_a} \pi_b(q)\,\mu_b(q)$ and apply the product rule at $q = \bar q_a$ (where $\pi_b(\bar q_a) = \pi^0_{ab}$):</p>
+        <div class="eq-box">$$\frac{\partial \mu_R}{\partial q^\top}\bigg|_{\bar q_a} = \underbrace{\sum_{b \in R_a} \mu_b(\bar q_a)\,\frac{\partial \pi_b}{\partial q^\top}\bigg|_{\bar q_a}}_{\text{between-cluster (captured by Fast)}} + \underbrace{s \sum_{b \in R_a} \pi^0_{ab}\,\mathrm{Cov}_{p_b(\bar q_a)}(v, k)}_{\text{within-cluster (target for Full)}}.$$</div>
+        <p>The first term varies the cluster weights $\pi_b(q)$ at fixed cluster values, which FacetAttn-Fast already handles through $\mu^F_{R,i}$. The second term holds the cluster weights at their centroid values $\pi^0_{ab}$ and sums each cluster’s within-cluster derivative $s\,\mathrm{Cov}_{p_b(\bar q_a)}(v,k)$. To avoid building a separate $d \times d$ matrix for every $(a,b)$ block ($O(C_Q N d^2)$), FacetAttn-Full approximates $\mathrm{Cov}_{p_b(\bar q_a)}(v,k)$ with one shared covariance $\Sigma_b^{VK} \in \mathbb{R}^{d \times d}$ per key cluster $b$ (computed at a weighted reference query), then pools them into one shared Jacobian $J_a$ per query cluster:</p>
+        <div class="eq-box">$$\begin{aligned}
+          J_a &= s \sum_{b \in R_a} \pi^0_{ab}\,\Sigma_b^{VK}, \\
+          \widehat\mu_{R,i} &= \underbrace{\mu^F_{R,i}}_{\text{FacetAttn-Fast (between-cluster)}} + \underbrace{e^{-\max(g_i, 0)}\,J_a\,\delta_i}_{\text{within-cluster adaptation}},
+        \end{aligned}$$</div>
+        <p>where $g_i = \log \widehat Z_{R,i} - \log\!\big(\sum_{b \in R_a} Z_{ab}\big) - s\,\delta_i^\top \sum_{b \in R_a} \pi^0_{ab}\kappa_{ab}$ measures how far the corrected log weight exceeds its linear prediction around $\bar q_a$. Near the centroid, $g_i \approx 0$ and the full linear update applies; when a query moves further into the nonlinear regime ($g_i > 0$), $e^{-\max(g_i, 0)}$ damps the update so it does not overshoot.</p>
+        <details class="profile-protocol"><summary>How the shared reference query for $\Sigma_b^{VK}$ is chosen</summary>
+          <p>Because multiple query clusters may retain the same key cluster $b$, FacetAttn-Full forms one reference query per key cluster $b$ by averaging the retaining query centroids $\bar q_a$, weighted by query count $|A_a|$, mean squared query displacement inside $A_a$, and block routing risk $r_{ab}$. Softmax weights at that reference query produce $\Sigma_b^{VK}$. In code, the across-cluster weights pooling $\Sigma_b^{VK}$ into $J_a$ are called <code>beta</code>, computed via a masked softmax over the block log weights at $\bar q_a$, yielding the centroid fractions $\pi^0_{ab}$ above.</p>
+        </details>
+
+        <div class="callout" style="margin-top:26px;">
+          <div class="callout-title">Summary: Taylor-order view around $\bar q_a$</div>
+          <p>Expanding the omitted log weight and omitted value in powers of the query offset $\delta_i = q_i - \bar q_a$ summarizes what each variant models:</p>
+        </div>
+        <div class="table-wrap">
+          <table class="taylor-table" aria-label="Taylor-order breakdown of FacetAttn-Fast and FacetAttn-Full around the query centroid">
+            <thead>
+              <tr>
+                <th scope="col">Quantity</th>
+                <th scope="col">0th order ($\delta_i = 0$)</th>
+                <th scope="col">1st order (linear in $\delta_i$)</th>
+                <th scope="col">2nd order (curvature in $\delta_i^2$)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Key / log weight</strong><br><span class="model-detail">$\log Z_b(q)$ (scalar)</span></td>
+                <td>Exact centroid weight $Z_{ab}$ <span class="tier-tag fast">Fast</span></td>
+                <td>Exact slope $s\kappa_{ab}$ for per-query weights <span class="tier-tag fast">Fast</span></td>
+                <td>Diagonal key variance $\sigma^2_{ab} \to \log\cosh\sqrt{t_i}$ <span class="tier-tag fast">Fast</span></td>
+              </tr>
+              <tr>
+                <td><strong>Value / output</strong><br><span class="model-detail">$\mu_R(q)$ (vector)</span></td>
+                <td>Exact centroid facet $\nu_{ab}$ (removes static-mean bias) <span class="tier-tag fast">Fast</span></td>
+                <td><strong>Between-cluster</strong> reweighting $\pi_{ib}$ <span class="tier-tag fast">Fast</span><br><strong>Within-cluster</strong> shift $J_a\delta_i$ <span class="tier-tag full">Full</span></td>
+                <td><span class="model-detail">Not modeled (needs 3rd-order mixed moments)</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The boundary between Fast and Full matches the jump from $O(d)$ to $O(d^2)$. Because $\log Z(q)$ is a scalar, its 0th-, 1st-, and diagonal 2nd-order terms all stay within $O(d)$. For the $d$-dimensional vector $\mu_R(q)$, the 0th-order facet and between-cluster 1st-order reweighting remain $O(d)$, whereas the within-cluster 1st-order Jacobian $\mathrm{Cov}(v,k)$ is the first term that requires $O(d^2)$ matrices. <strong>FacetAttn-Fast</strong> captures every term up to $O(d)$, and <strong>FacetAttn-Full</strong> adds the $O(d^2)$ term to complete the first-order derivative of the omitted output.</p>
+
+        <h3 id="method-routing-merge">Step 4: Block routing, final merge, and self-attention repair</h3>
+        <p><strong>Choosing the 10% exact blocks.</strong> Spending exact attention on a block $(A_a, B_b)$ matters most when queries place high per-token probability $P^{\rm route}_{ib}/|B_b|$ on the block and the token values inside $B_b$ vary widely (high variance $D_{V,b}$). If every token in $B_b$ had the same value, weight errors inside that block would leave the output unchanged. Routing therefore ranks each block by combining value dispersion with the mean squared per-token probability (squaring ensures a block important to a few queries still ranks high):</p>
+        <div class="eq-box">$$r_{ab} = \frac{D_{V,b}}{|A_a|} \sum_{i \in A_a} \left(\frac{P^{\rm route}_{ib}}{|B_b|}\right)^2.$$</div>
+        <p>Here $P^{\rm route}_{ib}$ is computed via softmax over cluster logits $\log Z_{ab} + s\,\delta_i^\top \bar k_b$ (using shared key centroids $\bar k_b$ in one fast matrix multiply before per-block summaries are built). FacetAttn ranks blocks across all heads in the layer, takes the highest-scoring prefix that fits the 10% exact video-pair budget, and within each query cluster prunes the lowest-mass remaining blocks up to 0.1% of that row’s total estimated mass, leaving the retained set $R_a$ reconstructed in Steps 1&ndash;3.</p>
+        <p><strong>Final merge and self-attention repair.</strong> Exact blocks supply $(\mu_{E,i}, Z_{E,i})$ and approximated blocks supply $(\widehat\mu_{R,i}, \widehat Z_{R,i})$ (with $\widehat\mu_{R,i} = \mu^F_{R,i}$ for Fast). Combining both gives:</p>
+        <div class="eq-box">$$\widehat\alpha_i = \frac{\widehat Z_{R,i}}{Z_{E,i} + \widehat Z_{R,i}}, \qquad o_i^{\rm mix} = (1 - \widehat\alpha_i)\,\mu_{E,i} + \widehat\alpha_i\,\widehat\mu_{R,i}.$$</div>
+        <p>Finally, an individual token can attend strongly to itself even when the rest of its query cluster gives that key cluster little weight. Because each query’s self index $(i, i)$ is known in advance, whenever $(i, i)$ falls outside the exact blocks we replace its modeled contribution (zero if pruned) with the exact self weight $w_{ii} = \exp(s q_i^\top k_i)$ and value $w_{ii} v_i$ at negligible cost.</p>
+
+        <details class="profile-protocol"><summary>Complete symbol reference</summary>
+          <p style="margin-top:12px;">Subscripts $i,j$ index query and key tokens; $a,b$ index query and key clusters. Matrix notation follows scaled dot-product attention (<a href="https://arxiv.org/abs/1706.03762">Vaswani et al.</a>) and row-wise softmax (<a href="https://arxiv.org/abs/2205.14135">Dao et al.</a>).</p>
+          <div class="table-wrap"><table class="notation-table" aria-label="Complete symbol reference for one attention head">
+            <thead><tr><th scope="col">Symbol</th><th scope="col">Meaning</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">$q_i, k_j, v_j, s$</th><td>Query, key, and value vectors for one head (dimension $d$), with dot-product scale $s = 1/\sqrt{d}$ and token count $N$.</td></tr>
+              <tr><th scope="row">$A_a, B_b$ &middot; $\bar q_a, \bar k_b, \bar v_b$</th><td>Query cluster $A_a$ (mean $\bar q_a$) and key cluster $B_b$ (mean key $\bar k_b$, mean value $\bar v_b$, size $|B_b|$). Query offset $\delta_i = q_i - \bar q_a$.</td></tr>
+              <tr><th scope="row">$w_{ij}, Z_b(q_i), p_{bj}(q_i), \mu_b(q_i)$</th><td>Unnormalized weight $w_{ij} = e^{s q_i^\top k_j}$, cluster sum $Z_b(q_i)$, within-cluster softmax weight $p_{bj}(q_i) = w_{ij}/Z_b(q_i)$, and exact cluster mean value $\mu_b(q_i)$.</td></tr>
+              <tr><th scope="row">$Z_{ab}, \kappa_{ab}, \nu_{ab}, c_{ab}, \sigma^2_{ab}$</th><td>Centroid summaries at $\bar q_a$: exact cluster weight $Z_{ab}$, weighted key $\kappa_{ab}$, weighted value $\nu_{ab} = \mu_b(\bar q_a)$, logit bias $c_{ab} = \log Z_{ab} - s\bar q_a^\top\kappa_{ab}$, and diagonal key variance $\sigma^2_{ab}$.</td></tr>
+              <tr><th scope="row">$R_a, \widehat Z_b(q_i), \pi_{ib}, \pi^0_{ab}$</th><td>Retained omitted key clusters for $A_a$, estimated per-query cluster weight, normalized per-query mixing weight $\pi_{ib}$, and centroid mixing weight $\pi^0_{ab} = Z_{ab}/\sum_{c\in R_a} Z_{ac}$.</td></tr>
+              <tr><th scope="row">$t_i, \widehat Z_{R,i}, \alpha_i$</th><td>Variance curvature scalar $t_i$, $\cosh(\sqrt{t_i})$-corrected total omitted weight $\widehat Z_{R,i}$, and omitted attention share $\alpha_i$ (hat denotes estimate).</td></tr>
+              <tr><th scope="row">$\mu^F_{R,i}, \widehat\mu_{R,i}, \Sigma_b^{VK}, J_a, g_i$</th><td>Fast and Full omitted value estimates, shared per-cluster value&ndash;key covariance, pooled query-cluster Jacobian $J_a$, and excess log-weight damping scalar $g_i$.</td></tr>
+              <tr><th scope="row">$P^{\rm route}_{ib}, D_{V,b}, r_{ab}$</th><td>Routing cluster probability, within-cluster value variance, and block routing priority score.</td></tr>
+            </tbody>
+          </table></div>
+        </details>
+      </section>
+
+      <!-- ================================================================== -->
+      <!-- PART 3: EXPERIMENTAL RESULTS -->
+      <!-- ================================================================== -->
+      <section id="experiments">
+        <div class="section-tag">Part 3 &middot; Video Quality &amp; DiT Latency</div>
+        <h2>Experimental Results</h2>
+
+        <h3 id="exp-e2e">Video fidelity and denoising time</h3>
+        <p>We evaluate both FacetAttn variants against Dense self-attention and SVG-EAR (a strong static-mean compensation baseline) across six prompts per model on A800 GPUs: 81 frames at 720p on Wan 2.1-1.3B and 129 frames at 544&times;960 on HunyuanVideo.</p>
+        <p>At 10.0% exact density (versus 16.9% and 22.2% for SVG-EAR), <strong>FacetAttn-Fast</strong> reduces DiT time to <strong>317.7 s (2.09&times;)</strong> on Wan and <strong>656.1 s (1.83&times;)</strong> on HunyuanVideo while raising mean PSNR by <strong>+2.70 dB</strong> and <strong>+3.42 dB</strong>. At the same 10.0% exact budget, <strong>FacetAttn-Full</strong> adds the within-cluster covariance correction and reaches <strong class="key-claim">29.60 dB (+3.58 dB) on Wan and 31.26 dB (+4.81 dB) on HunyuanVideo</strong> while remaining 1.94&times; and 1.73&times; faster than Dense.</p>
+
+        <div class="table-wrap">
+          <table id="bench-table">
+            <caption style="caption-side:bottom;text-align:left;font:0.85rem/1.5 var(--sans);color:var(--ink-muted);padding:0.65rem 0">Six-prompt means per model on A800 GPUs. DiT time covers all 50 denoising transformer forwards (including 5 initial dense warmup steps; text encoding and video decoding excluded). Density is the fraction of video-token pairs evaluated exactly in steps 6&ndash;50. Against same-seed Dense reference videos, higher PSNR/SSIM and lower LPIPS indicate closer fidelity; parentheses show PSNR gain over SVG-EAR in dB.</caption>
+            <thead>
+              <tr>
+                <th class="left">Model / Benchmark</th>
+                <th class="left">Method</th>
+                <th>Exact Video-Pair Density</th>
+                <th>DiT Time (s) &darr;</th>
+                <th>Speedup vs. Dense &uarr;</th>
+                <th>PSNR (dB) &uarr;</th>
+                <th>SSIM &uarr;</th>
+                <th>LPIPS &darr;</th>
+              </tr>
+            </thead>
+            <tbody>
+              <!-- Wan 6-Prompt Avg -->
+              <tr data-group="wan">
+                <td class="left" rowspan="4"><strong>Wan 2.1</strong><br><span style="color:#64748b;font-size:12px;">720p &middot; 6-Prompt Avg.</span></td>
+                <td class="left">Dense</td><td>100.0%</td><td>665.2</td><td>1.00&times;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td>
+              </tr>
+              <tr data-group="wan">
+                <td class="left">SVG-EAR</td><td>16.9%</td><td>345.2</td><td>1.93&times;</td><td>26.02</td><td>0.839</td><td>0.126</td>
+              </tr>
+              <tr data-group="wan" class="highlight-fast">
+                <td class="left">FacetAttn-Fast</td><td>10.0%</td><td class="best">317.7</td><td><span class="delta-pos">2.09&times;</span></td><td>28.72 <span class="delta-pos">(+2.70)</span></td><td>0.876</td><td>0.089</td>
+              </tr>
+              <tr data-group="wan" class="highlight-full">
+                <td class="left">FacetAttn-Full</td><td>10.0%</td><td>342.6</td><td><span class="delta-pos">1.94&times;</span></td><td class="best">29.60 <span class="delta-pos">(+3.58)</span></td><td class="best">0.891</td><td class="best">0.070</td>
+              </tr>
+
+              <!-- Hunyuan 6-Prompt Avg -->
+              <tr data-group="hy">
+                <td class="left" rowspan="4"><strong>HunyuanVideo</strong><br><span style="color:#64748b;font-size:12px;">544p &middot; 6-Prompt Avg.</span></td>
+                <td class="left">Dense</td><td>100.0%</td><td>1203.7</td><td>1.00&times;</td><td>&mdash;</td><td>&mdash;</td><td>&mdash;</td>
+              </tr>
+              <tr data-group="hy">
+                <td class="left">SVG-EAR</td><td>22.2%</td><td>731.3</td><td>1.65&times;</td><td>26.45</td><td>0.849</td><td>0.113</td>
+              </tr>
+              <tr data-group="hy" class="highlight-fast">
+                <td class="left">FacetAttn-Fast</td><td>10.0%</td><td class="best">656.1</td><td><span class="delta-pos">1.83&times;</span></td><td>29.88 <span class="delta-pos">(+3.42)</span></td><td>0.893</td><td>0.065</td>
+              </tr>
+              <tr data-group="hy" class="highlight-full">
+                <td class="left">FacetAttn-Full</td><td>10.0%</td><td>697.3</td><td><span class="delta-pos">1.73&times;</span></td><td class="best">31.26 <span class="delta-pos">(+4.81)</span></td><td class="best">0.913</td><td class="best">0.049</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <details class="profile-protocol"><summary>Clustering protocol &amp; warm-start details</summary>
+          <p>On Wan 2.1, FacetAttn uses the same convergence stopping rule as SVG-EAR when reusing cluster centers across steps. Across all six prompts and both variants, all 32,040 query and 32,040 key clustering calls executed both iterations. In same-card comparisons against two fixed warm-start iterations, checking convergence added +0.87 s per video for Fast and +1.04 s for Full.</p>
+        </details>
+
+        <h3 id="exp-profile">Fast vs. Full: where time is saved and spent</h3>
+        <p>Because query-conditioned summaries remain accurate at 10% exact density, exact attention time on a single Wan 2.1 video drops by <strong>49.75 s</strong> (from 121.42 s under SVG-EAR to 71.67 s under FacetAttn-Fast). Building, mixing, and merging cluster summaries takes 30.24 s (compared to 10.69 s for static centroid compensation), giving a net saving of <strong class="key-claim">30.20 s</strong> across all post-routing stages.</p>
+        <p>FacetAttn-Full spends an extra <strong>2.67 s</strong> computing covariance reference queries and <strong>19.05 s</strong> building and applying the value&ndash;key covariance update. Across six prompts, this adds 24.9 s of DiT time on Wan for +0.88 dB PSNR, and 41.2 s on HunyuanVideo for +1.38 dB. Fast is the better choice when latency is the priority; Full is preferable when fidelity at 90% sparsity matters most.</p>
+        <figure class="attention-profile-figure"><img src="assets/wan-attention-profile.svg" width="760" height="550" style="display:block;width:100%;height:auto" alt="Self-attention over steps 6–50 takes 176.1 s for SVG-EAR, 149.8 s for FacetAttn-Fast and 171.7 s for FacetAttn-Full. Exact attention takes 121.4, 71.7 and 71.4 s, respectively."><figcaption><strong>Figure 3. Self-attention breakdown over the 45 sparse steps on Wan 2.1.</strong> The timer starts with prepared $Q,K,V$ and ends before the output projection. Top: stage-level totals (SVG-EAR routes by its error threshold; FacetAttn uses a fixed 10% exact-pair budget). Bottom: breakdown of the post-routing stage showing where FacetAttn-Fast and FacetAttn-Full spend their compensation time.</figcaption></figure>
+        <details class="profile-protocol"><summary>Exact timing table by stage and operation</summary><div class="table-wrap"><table class="attention-costs stage-profile"><caption>Seconds per Wan video, summed over self-attention calls in steps 6&ndash;50. This FacetAttn profile used two fixed warm-start iterations. Dense self-attention takes 481.99 s over the same 45 steps and 535.43 s over all 50.</caption><thead><tr><th scope="col" class="left">Stage</th><th scope="col">SVG-EAR</th><th scope="col">FacetAttn-Fast</th><th scope="col">FacetAttn-Full</th></tr></thead><tbody><tr><th scope="row" class="left">Cluster and pack<small>Group similar queries and keys, then reorder tokens by cluster.</small></th><td>27.56</td><td>28.92</td><td>28.79</td></tr>
+<tr><th scope="row" class="left">Choose exact blocks<small>Score query&ndash;key blocks and select the pairs to evaluate exactly.</small></th><td>16.44</td><td>18.90</td><td>18.84</td></tr>
+<tr><th scope="row" class="left">Attention and merge<small>All operations after block selection, detailed below.</small></th><td>132.11</td><td>101.91</td><td>124.00</td></tr>
+<tr class="substage"><th scope="row" class="left">Attend to exact token pairs<small>Plan the exact blocks and evaluate their token pairs.</small></th><td>121.42</td><td>71.67</td><td>71.41</td></tr>
+<tr class="substage"><th scope="row" class="left">Centroid compensation and output<small>Use each remaining key cluster’s mean key and mean token value, merge with the exact output and restore token order.</small></th><td>10.69</td><td>&mdash;</td><td>&mdash;</td></tr>
+<tr class="substage"><th scope="row" class="left">Compute reference queries and weights<small>Average query centroids for each key cluster. Estimate each centroid’s attention share over its retained key clusters.</small></th><td>&mdash;</td><td>&mdash;</td><td>2.67</td></tr>
+<tr class="substage"><th scope="row" class="left">Build cluster summaries<small>Form the summary key, value and weight correction for each approximated block.</small></th><td>&mdash;</td><td>9.28</td><td>9.28</td></tr>
+<tr class="substage"><th scope="row" class="left">Mix summaries per query<small>Weight the retained clusters for each individual query.</small></th><td>&mdash;</td><td>15.43</td><td>15.50</td></tr>
+<tr class="substage"><th scope="row" class="left">Build and apply the correction<small>Compute the covariance of paired token values and keys within each retained key cluster. Pool the matrices and apply the result to each query’s displacement.</small></th><td>&mdash;</td><td>&mdash;</td><td>19.05</td></tr>
+<tr class="substage"><th scope="row" class="left">Merge and correct self pairs<small>Combine outputs from the exact and approximated blocks and restore each token’s attention to itself.</small></th><td>&mdash;</td><td>5.53</td><td>6.08</td></tr></tbody><tfoot><tr><th scope="row" class="left">Total self-attention<small>Measured across the entire attention core.</small></th><td>176.14</td><td>149.80</td><td>171.71</td></tr></tfoot></table></div></details>
+
+        <h3 id="exp-visual">Latent error across denoising steps</h3>
+        <p>Comparing each intermediate latent against the same-seed Dense latent shows that both FacetAttn variants stay closer to the Dense denoising trajectory than SVG-EAR at every sparse step (steps 6&ndash;50) on both models, with FacetAttn-Full maintaining the lowest drift throughout.</p>
+
+        <figure>
+          <picture><source media="(max-width: 620px)" srcset="assets/trajectories-mobile.png"><img src="assets/trajectories_6prompts.png" alt="Latent error rises across steps 6–50 on both models. Both FacetAttn variants have a lower six-prompt mean than SVG-EAR at each step." /></picture>
+          <figcaption>
+            <strong>Figure 4. Latent MSE against Dense across denoising steps 6&ndash;50.</strong> Lines show the six-prompt mean MSE (log scale, one decade per tick); shading spans the 25th&ndash;75th percentiles across prompts. Legend percentages denote exact video-pair density (Wan first, HunyuanVideo second).
+          </figcaption>
+          <a class="figure-source" target="_blank" rel="noopener" href="assets/trajectories_6prompts.png">Open full-size figure ↗</a>
+        </figure>
+        <details class="profile-protocol"><summary>Trajectory measurement notes</summary>
+          <p>In these trajectory runs, Wan FacetAttn used two fixed warm-start clustering iterations. Four HunyuanVideo prompts already exhibited tiny numerical differences from the Dense reference during the five initial dense warmup steps.</p>
+        </details>
+      </section>
+
+      <section id="future-work">
+        <h2>Future work</h2>
+        <h3>From this blog to the paper and code release</h3>
+        <p>This blog reports results on Wan 2.1-1.3B and HunyuanVideo across six prompts (one seed per prompt). For the full paper and open-source release, we plan to expand the prompt suite, evaluate additional video architectures, benchmark against more exact-or-approximate sparse attention methods, and release our kernels and benchmark configs.</p>
+        <h3>Open research questions</h3>
+        <p><strong>How sparse can training-free video attention get?</strong> FacetAttn currently keeps 10% of video-token pairs exact during sparse steps. Pushing to 95% sparsity (5% exact pairs) will show where fidelity begins to drop and which scenes, layers, or denoising steps drive the remaining error.</p>
+        <p><strong>Can FacetAttn-Full match its fidelity at lower memory cost?</strong> On Wan 2.1, building and applying the value&ndash;key covariance accounts for 19.05 s. Accumulating and pooling covariance tiles on-chip, similar to <a href="https://arxiv.org/abs/2205.14135">FlashAttention</a>, could cut GPU memory traffic and shrink the runtime gap between Fast and Full. <a href="#exp-profile">See Wan profile</a>.</p>
+      </section>
+
+      <!-- Citation -->
+      <section id="citation" style="margin-bottom: 0;">
+        <div class="section-tag">Reference</div>
+        <h2>Citation</h2>
+        <div class="bib-wrap">
+          <div class="bib-actions"><span class="bib-label">BibTeX</span><button class="copy-btn" onclick="copyBib(this)">Copy BibTeX</button></div>
+<pre id="bibtex-text" style="margin:0;">@misc{zheng2026facetattn,
+  title        = {FacetAttn: Query-Conditioned Value Compensation for High-Sparsity Video Attention},
+  author       = {Xuzhe Zheng},
+  howpublished = {\url{https://mikeallen39.github.io/open-facetattn-blog/}},
+  note         = {Research Blog},
+  year         = {2026}
+}</pre>
+        </div>
+      </section>
+
+    </article>
+  </div>
+
+  <footer><div class="footer-inner shell">
+    FacetAttn Research Blog
+  <a href="#top">Back to top ↑</a></div></footer>
+
+  <script>
+    function copyBib(btn) {
+      const text = document.getElementById('bibtex-text').innerText;
+      navigator.clipboard.writeText(text).then(() => {
+        btn.innerText = 'Copied!';
+        setTimeout(() => { btn.innerText = 'Copy BibTeX'; }, 1600);
+      });
+    }
+
+    // Active TOC highlight on scroll
+    const tocLinks = document.querySelectorAll('.toc a');
+    const sections = Array.from(tocLinks).map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          const id = entry.target.getAttribute('id');
+          tocLinks.forEach(l => l.classList.toggle('active', l.getAttribute('href') === '#' + id));
+        }
+      });
+    }, { rootMargin: '-20% 0px -70% 0px' });
+    sections.forEach(s => observer.observe(s));
+  </script>
+</body>
+</html>
