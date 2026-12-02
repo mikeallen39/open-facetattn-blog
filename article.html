@@ -728,7 +728,7 @@
 
         <div class="callout" style="margin-top:26px;">
           <div class="callout-title">Summary: Taylor-order view around $\bar q_a$</div>
-          <p>Expanding the omitted log weight and omitted value in powers of the query offset $\delta_i = q_i - \bar q_a$ summarizes what each variant models:</p>
+          <p>Expanding around the query centroid $\bar q_a$ in powers of $\delta_i = q_i - \bar q_a$ makes each term’s order easy to read: 0th order has no $\delta_i$ (value at the centroid), 1st order is linear in $\delta_i$ (local slope), and 2nd order is quadratic in $\delta_i^2$ (local curvature). Static-mean compensation misses even the 0th-order values at $\bar q_a$ ($\log|B_b| + s\bar q_a^\top \bar k_b \neq \log Z_{ab}$ and $\bar v_b \neq \nu_{ab}$).</p>
         </div>
         <div class="table-wrap">
           <table class="taylor-table" aria-label="Taylor-order breakdown of FacetAttn-Fast and FacetAttn-Full around the query centroid">
@@ -756,6 +756,7 @@
             </tbody>
           </table>
         </div>
+        <p>Two entries in this table explain how the pieces fit together. First, $\log\cosh(\sqrt{t_i})$ is a 2nd-order term for $\log Z$ because $t_i$ is quadratic in $\delta_i$: for small offsets, $\log\cosh(\sqrt{t_i}) \approx \frac{1}{2}t_i = \frac{1}{2}s^2\langle\delta_i^{\odot 2}, \sum_b \pi^0_{ab}\sigma^2_{ab}\rangle$, matching the diagonal of $\frac{1}{2}\delta_i^\top \nabla_q^2 \log Z\,\delta_i$. Second, for the combined omitted value $\mu_R(q) = \sum_b \pi_b(q)\mu_b(q)$, the product rule splits its 1st-order derivative in two: because Fast’s log weights are already 1st-order exact, $\pi_{ib}$ captures the between-cluster half automatically, and Full’s linear term $J_a\delta_i$ supplies the within-cluster half (with $e^{-\max(g_i,0)} \to 1$ as $\delta_i \to 0$).</p>
         <p>The boundary between Fast and Full matches the jump from $O(d)$ to $O(d^2)$. Because $\log Z(q)$ is a scalar, its 0th-, 1st-, and diagonal 2nd-order terms all stay within $O(d)$. For the $d$-dimensional vector $\mu_R(q)$, the 0th-order facet and between-cluster 1st-order reweighting remain $O(d)$, whereas the within-cluster 1st-order Jacobian $\mathrm{Cov}(v,k)$ is the first term that requires $O(d^2)$ matrices. <strong>FacetAttn-Fast</strong> captures every term up to $O(d)$, and <strong>FacetAttn-Full</strong> adds the $O(d^2)$ term to complete the first-order derivative of the omitted output.</p>
 
         <h3 id="method-routing-merge">Step 4: Block routing, final merge, and self-attention repair</h3>
