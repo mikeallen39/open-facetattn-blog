@@ -1,11 +1,629 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FacetAttn</title>
-  <script>window.location.replace("article.html" + window.location.search + window.location.hash);</script>
-  <meta http-equiv="refresh" content="0; url=article.html">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FacetAttn: Query-Sensitive Routing and Reconstruction for Sparse Video Attention</title>
+  <meta name="description" content="How FacetAttn routes video attention by per-query risk and reconstructs skipped blocks using key variances and value–key covariances." />
+  <link rel="stylesheet" href="assets/numerals.css" />
+  <style>
+    :root {
+      --bg: #faf9f5;
+      --surface: #fff;
+      --bg-subtle: #efefe8;
+      --bg-warm: #fff6eb;
+      --bg-blue: #edf2eb;
+      --ink: #222821;
+      --ink-body: #373d36;
+      --ink-muted: #5c635b;
+      --border: #dfdfd6;
+      --border-strong: #c7c9bd;
+      --accent: #38644e;
+      --accent-dark: #315841;
+      --amber: #9a571d;
+      --green: #216242;
+      --radius: 14px;
+      --shell: 1240px;
+      --gutter: clamp(20px, 4vw, 56px);
+      --anchor-offset: 88px;
+      --display: "Facet numerals", Georgia, Cambria, serif;
+      --sans: "Facet numerals", "Segoe UI", Arial, sans-serif;
+      --mono: "Facet numerals", "JetBrains Mono", Consolas, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    [id] { scroll-margin-top: var(--anchor-offset); }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink-body);
+      font: 16px/1.75 var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    .katex .mord[class="mord"] {font-family:"Facet numerals",KaTeX_Main,serif}
+    ::selection { color: #152640; background: #bcdaff; }
+    :focus-visible { outline: 2px solid #497cd3; outline-offset: 4px; }
+    .shell { width: min(var(--shell), 100% - var(--gutter) * 2); margin-inline: auto; }
+    .skip-link {
+      position: fixed;
+      z-index: 100;
+      top: 12px;
+      left: 12px;
+      transform: translateY(-160%);
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--accent-dark);
+    }
+    .skip-link:focus { transform: none; }
+
+    /* Masthead and navigation */
+    .topbar {
+      position: sticky;
+      z-index: 40;
+      top: 0;
+      background: rgba(250, 251, 254, .96);
+      border-bottom: 1px solid rgba(197, 208, 224, .72);
+      backdrop-filter: blur(14px);
+    }
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      min-height: 64px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+      font-size: 17px;
+      font-weight: 750;
+      letter-spacing: -.04em;
+      text-decoration: none;
+    }
+    .brand-mark {
+      display: inline-block;
+      width: 24px;
+      aspect-ratio: 1;
+      background: conic-gradient(from 0deg, #628de4 0 25%, #213a69 25% 50%, #446db5 50% 75%, #a7c6ff 75%);
+      clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    }
+    .topnav { display: flex; align-items: center; gap: clamp(12px, 2.6vw, 34px); }
+    .topnav a {
+      padding: 8px 0;
+      color: var(--ink-muted);
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .topnav a:hover, .topnav a[aria-current] { color: var(--accent-dark); }
+    .topnav a[aria-current] { box-shadow: inset 0 -2px var(--accent); }
+
+
+    .hero { background:var(--bg); }
+    .hero-inner { max-width:850px; padding-block:clamp(34px,5vw,68px); }
+    .eyebrow,.section-tag,.toc-title {font:600 11px/1.5 var(--sans); letter-spacing:.12em; text-transform:uppercase; color:var(--accent-dark)}
+    .eyebrow {margin-bottom:19px}
+    .title {margin:0; font-family:var(--display); font-weight:400}
+    .title-name {display:block; color:var(--ink); font-size:clamp(46px,5.7vw,83px); line-height:1.03; letter-spacing:-.065em}
+    .title-detail {display:block; margin-top:15px; max-width:45ch; color:var(--ink); font:400 clamp(23px,2.2vw,33px)/1.2 var(--display); letter-spacing:-.028em;text-wrap:balance}
+    .meta-row {display:flex;flex-wrap:wrap;gap:4px 15px;margin:18px 0;color:var(--ink-muted);font:12px/1.5 var(--sans)}
+    .subtitle {max-width:60ch;margin:0;color:var(--ink-body);font:17px/1.55 var(--display)}
+    .cta-row {display:flex;gap:20px;flex-wrap:wrap;margin-top:20px}
+    .btn {color:var(--accent-dark);font:600 13px/1.7 var(--sans);text-underline-offset:5px;text-decoration-thickness:1px}
+    .btn:hover {color:#943f28}
+    .metrics { background: var(--surface); border-bottom: 1px solid var(--border); }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .kpi-card { padding: 28px clamp(16px, 2.3vw, 34px) 30px; }
+    .kpi-card + .kpi-card { border-left: 1px solid var(--border); }
+    .kpi-card:first-child { padding-left: 0; }
+    .kpi-card:last-child { padding-right: 0; }
+    .kpi-val {
+      color: var(--ink);
+      font: 650 clamp(25px, 2.5vw, 37px)/1.05 var(--display);
+      font-variant-numeric: lining-nums tabular-nums;
+      letter-spacing: -.045em;
+      white-space: nowrap;
+    }
+    .kpi-val.accent { color: var(--accent-dark); }
+    .kpi-val.amber { color: var(--amber); }
+    .kpi-unit { font-size: .58em; letter-spacing: 0; }
+    .kpi-label { margin-top: 9px; color: var(--ink); font-size: 12.5px; font-weight: 700; line-height: 1.4; }
+    .kpi-sub { margin-top: 4px; color: var(--ink-muted); font-size: 12px; line-height: 1.55; }
+
+    /* Article and contents */
+    .page-grid {
+      display: grid;
+      grid-template-columns: 192px minmax(0, 1fr);
+      align-items: start;
+      gap: clamp(28px, 6vw, 92px);
+      padding-block: clamp(50px, 6vw, 90px);
+    }
+    .toc { position: sticky; top: var(--anchor-offset); max-height: calc(100dvh - var(--anchor-offset) - 16px); overflow: auto; }
+    .toc-title { margin-bottom: 12px; color: var(--ink-muted); }
+    .toc ul { margin: 0; padding: 0; list-style: none; }
+    .toc a {
+      display: block;
+      padding: 7px 8px 7px 13px;
+      border-left: 1px solid var(--border-strong);
+      color: var(--ink-body);
+      font-size: 13px;
+      font-weight: 650;
+      line-height: 1.38;
+      text-decoration: none;
+    }
+    .toc .sub a { padding-left: 22px; color: var(--ink-muted); font-size: 12px; font-weight: 500; }
+    .toc a:hover, .toc a[aria-current] { color: var(--accent-dark); background: #e8eee5; }
+    .toc a[aria-current] { border-left: 2px solid var(--accent); padding-left: 12px; }
+    .toc .sub a[aria-current] { padding-left: 21px; }
+    .toc a:focus-visible { outline-offset: -2px; }
+    .content { min-width: 0; max-width: 930px; }
+    .content > section + section {
+      margin-top: clamp(50px, 7vw, 100px);
+      padding-top: clamp(30px, 4vw, 55px);
+      border-top: 1px solid var(--border-strong);
+    }
+    .section-tag { margin-bottom: 10px; color: var(--accent-dark); }
+    h2 {
+      max-width: 27ch;
+      margin: 0 0 20px;
+      color: var(--ink);
+      font: 650 clamp(32px, 4vw, 52px)/1.1 var(--display);
+      letter-spacing: -.04em;
+      text-wrap: balance;
+    }
+    h3 {
+      max-width: 61ch;
+      margin: 38px 0 12px;
+      color: var(--ink);
+      font-size: clamp(18px, 2vw, 23px);
+      font-weight: 700;
+      line-height: 1.35;
+      letter-spacing: -.025em;
+      text-wrap: pretty;
+    }
+    p { margin: 0 0 16px; }
+    .content section > p { max-width: 76ch; }
+    strong { color: var(--ink); }
+    strong.key-claim {
+      color: #292315;
+      font-weight: 700;
+      background: linear-gradient(transparent 32%, #ffd16a 32%, #ffd16a 96%, transparent 96%);
+      padding-inline: .08em;
+      -webkit-box-decoration-break: clone;
+      box-decoration-break: clone;
+    }
+
+    .callout {
+      margin: 26px 0;
+      padding: 17px clamp(16px, 2.5vw, 26px) 19px;
+      border: 1px solid #cbd6c8;
+      border-left: 3px solid var(--accent);
+      border-radius: 0 var(--radius) var(--radius) 0;
+      background: var(--bg-blue);
+    }
+    .callout.systems { border-color: #eadbcb; border-left-color: #ad672b; background: var(--bg-warm); }
+    .callout-title { margin-bottom: 4px; color: var(--accent-dark); font-weight: 700; }
+    .callout.systems .callout-title { color: #854714; }
+    .callout p:last-child { margin-bottom: 0; }
+
+    .compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin: 25px 0; }
+    .compare-card { min-width: 0; padding: 17px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+    .compare-card.ours { border-color: #c1cdbd; background: #f1f4ed; }
+    .compare-card p { margin-bottom: 0; color: var(--ink-body); font-size: 14px; }
+    .compare-badge { display: block; margin-bottom: 9px; color: var(--ink); font-size: 13px; font-weight: 750; line-height: 1.4; }
+    .badge-blue { color: var(--accent-dark); }
+    .badge-amber { color: var(--amber); }
+    .eq-box {
+      margin: 15px 0 19px;
+      padding: 9px 14px;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--surface);
+    }
+    .eq-box .katex-display { margin: .45em 0; }
+    .compare-card .eq-box { margin: 10px 0; }
+    .compare-card .katex-display { overflow-x: auto; overflow-y: hidden; }
+
+    .content figure {
+      margin: 28px 0 36px;
+      padding: clamp(10px, 2vw, 20px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: 0 8px 22px #22282108;
+    }
+    .content figure img { display: block; width: 100%; height: auto; }
+    .content figcaption { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--ink-muted); font-size: 13px; line-height: 1.6; }
+    .content figcaption > strong:first-child { display: block; margin-bottom: 4px; }
+    .figure-source { display: inline-block; margin-top: 9px; color: var(--accent-dark); font-size: 12px; font-weight: 650; text-underline-offset: 3px; }
+
+    .method-example { --one:#315b49; --two:#f1c488; --rail:#f2f2e9; }
+    .method-example .example-heading { margin:0 0 10px; color:var(--ink); font:500 clamp(19px,2vw,24px)/1.2 var(--display); }
+    .example-legend { display:flex; align-items:center; flex-wrap:wrap; gap:6px 18px; font:13px/1.5 var(--sans); color:var(--ink-muted); }
+    .example-legend span { display:inline-flex; align-items:center; gap:6px; }
+    .example-legend i { width:12px; height:12px; border-radius:2px; background:var(--one); }
+    .example-legend i.token-two { background:var(--two); }
+    .example-rows { margin-top:18px; display:grid; gap:10px; }
+    .example-row { display:grid; grid-template-columns:minmax(105px,.7fr) minmax(0,2fr) minmax(82px,.54fr); align-items:center; gap:12px; font:14px/1.35 var(--sans); }
+    .example-bar { display:flex; height:27px; background:var(--rail); border-radius:3px; overflow:hidden; }
+    .example-bar span { display:grid; place-items:center; font-size:13px; font-variant-numeric:tabular-nums; }
+    .example-bar .one { background:var(--one); color:white; }
+    .example-bar .two { background:var(--two); color:#382a17; }
+    .example-result { font-variant-numeric:tabular-nums; font-weight:650; text-align:right; color:var(--ink); }
+    .read-cases { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin:12px 0; }
+    .read-case { padding:12px 14px; border:1px solid var(--border); background:#fafaf6; }
+    .read-case-title { color:var(--ink); font:600 14px/1.4 var(--sans); margin-bottom:10px; }
+    .read-row { display:grid; grid-template-columns:10.8em minmax(0,1fr) 3.1em; align-items:center; gap:6px; margin:6px 0; font:13px/1.4 var(--sans); }
+    .read-track { height:12px; display:flex; background:#e6e9e1; border-radius:2px; overflow:hidden; }
+    .read-track i { height:100%; width:var(--value); background:var(--one); }
+    .read-track .read-correction { background:#d79947; }
+    .read-track .read-exact { background:#646e79; }
+    .read-number { text-align:right; font-variant-numeric:tabular-nums; }
+    @media(max-width:680px){ .read-cases { grid-template-columns:1fr; gap:8px; } }
+    @media(max-width:600px) {
+      .example-row { grid-template-columns:1fr auto; gap:4px 8px; }
+      .example-row .example-bar { grid-column:1 / -1; grid-row:2; }
+      .example-result { grid-row:1; grid-column:2; }
+    }
+    /* Benchmark controls and data */
+    .table-wrap { margin: 0 0 25px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th:first-child, td:first-child, th.left, td.left { text-align: left; }
+    thead th { background: var(--bg-subtle); color: var(--ink); font-size: 11.5px; font-weight: 700; }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr.highlight-facet { background: #edf2eb; font-weight: 600; }
+    .model-detail { color: var(--ink-muted); font-size: 11px; }
+    .delta-pos { color: var(--green); font-weight: 650; font-size: 11.5px; }
+    .best { color: var(--accent-dark); font-weight: 750; }
+
+    .bib-wrap { overflow: hidden; border: 1px solid #38443a; border-radius: var(--radius); background: #252e28; color: #edf2eb; }
+    .bib-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 16px; border-bottom: 1px solid #485a4d; }
+    .bib-label { color: #ced9ce; font: 500 12px/1.5 var(--mono); }
+    .copy-btn {
+      padding: 5px 9px;
+      border: 1px solid #6c8072;
+      border-radius: 6px;
+      background: #354b40;
+      color: #fff;
+      font: 650 12px/1.5 var(--sans);
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: #37517f; }
+    .bib-wrap pre { margin: 0; padding: 16px; overflow-x: auto; font: 12px/1.7 var(--mono); }
+    footer { border-top: 1px solid var(--border); color: var(--ink-muted); font-size: 12px; }
+    .footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 20px; padding-block: 22px; }
+    .footer-inner a { color: var(--accent-dark); text-decoration: none; font-weight: 650; }
+    .footer-inner a:hover { text-decoration: underline; }
+
+    @media (max-width: 1020px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-card { padding: 21px 18px 22px; }
+      .kpi-card:nth-child(odd) { padding-left: 0; border-left: 0; }
+      .kpi-card:nth-child(even) { padding-right: 0; }
+      .kpi-card:nth-child(n+3) { border-top: 1px solid var(--border); }
+      .page-grid { grid-template-columns: 166px minmax(0, 1fr); }
+    }
+    @media (max-width: 780px) {
+      .hero-inner { padding-block: 36px; }
+      .title-detail { max-width: 23ch; }
+      .attention-visual { justify-self: start; max-width: 410px; }
+      .attention-mask { aspect-ratio: 1.52; }
+      .page-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 36px; }
+      .toc { position: static; max-height: none; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+      .toc-title { margin-bottom: 6px; }
+      .toc ul { display: flex; flex-wrap: wrap; gap: 3px 8px; }
+      .toc a, .toc a[aria-current] { padding: 5px 7px; border: 0; border-radius: 4px; }
+      .toc .sub { display: none; }
+    }
+    @media (max-width: 560px) {
+      :root { --anchor-offset: 100px; }
+      body { font-size: 15px; }
+      .topbar-inner { min-height: 0; flex-direction: column; align-items: flex-start; gap: 0; padding-top: 8px; }
+      .brand { min-height: 31px; }
+      .topnav { width: 100%; justify-content: space-between; gap: 8px; }
+      .topnav a { font-size: 12px; }
+      .title { margin-bottom: 17px; }
+      .title-name { margin-bottom: 8px; }
+      .eyebrow { margin-bottom: 14px; font-size: 10px; }
+      .subtitle { font-size: 14px; }
+      .kpi-card { padding-inline: 13px; }
+      .kpi-val { font-size: clamp(23px, 6.6vw, 33px); }
+      .kpi-label, .kpi-sub { font-size: 11px; }
+      .compare-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .btn { transition: none; }
+    }
+
+
+.toc a.active {background:#e8eee5;color:var(--accent-dark);border-left-color:var(--accent)}
+
+    .topbar {background:#faf9f5f5;border-bottom-color:var(--border)}
+    .brand-mark {background:conic-gradient(#789483 0 25%,#234432 25% 50%,#4d7056 50% 75%,#b5c6ad 75%)}
+    .metrics {background:#f2f2ea;border-block:1px solid var(--border)}
+    .kpi-val {font-weight:400}
+    .content section > p,.callout p {font:18px/1.68 var(--display);max-width:70ch}
+    h2 {font-weight:400}
+    .content figure,.compare-card,.table-wrap,.eq-box {box-shadow:none;border-radius:4px}
+    .content figure {padding:clamp(12px,2vw,24px)}
+    .compare-card p,.content figcaption {line-height:1.65}
+    .callout {border-radius:0}
+    .page-grid {max-width:1160px}
+    @media(max-width:780px){.title-detail {max-width:32ch}}
+    @media(max-width:560px){.title-name{font-size:clamp(44px,11vw,60px)}.content section > p,.callout p {font-size:17px}.kpi-val {white-space:normal}}
+
+    .profile-protocol {border-block:1px solid var(--border);padding:12px 0}
+    .profile-protocol summary {cursor:pointer;color:var(--accent-dark);font-weight:600}
+    .profile-protocol p {margin:12px 0}
+
+    @media(max-width:365px){.topnav{gap:3px}.topnav a{font-size:11px}.content .eq-box{padding-inline:4px}.content .eq-box math{font-size:14px}}
+    math mtd:first-child{text-align:right;padding-right:0}
+    math mtd:last-child{text-align:left;padding-left:0}
+    .content math {font-size:1.08em}
+    .eq-box math {margin: .55em auto; width:max-content; min-width:100%;font-size:1.14rem}
+    .eq-box,.table-wrap{max-width:100%;overscroll-behavior-x:contain}
+    .content figure a img {cursor:zoom-in}
+    .callout input{display:block;width:100%;margin:18px 0;accent-color:var(--accent-dark)}
+    #share-value{font-weight:700;color:var(--accent-dark)}
+    #bars div{display:grid;grid-template-columns:2em 1fr 4em;gap:12px;align-items:center;font:13px/1.85 var(--mono)}
+    #bars i{display:block;height:12px;background:#315b49;border-radius:2px}
+    #bars div:first-child i{background:#b67633}
+    #risk-readout{margin:14px 0 6px}
+    .bench-name{font-weight:700;color:var(--accent-dark);margin:18px 0 6px}
+    .table-wrap th:first-child,.table-wrap td:first-child{position:sticky;left:0;background:var(--surface)}
+    .table-wrap thead th:first-child{background:var(--bg-subtle)}
+    .table-wrap .highlight-facet td:first-child{background:#edf2eb}
+    @media(max-width:600px){.eq-box math{font-size:1rem}.content figure{padding:8px}.table-wrap th,.table-wrap td{padding:9px 8px}}
+  </style>
 </head>
-<body><p><a href="article.html">Read the FacetAttn article</a></p></body>
-</html>
+<body id="top">
+  <a class="skip-link" href="#overview">Skip to article</a>
+
+  <!-- Sticky Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner shell">
+      <a class="brand" href="#top">
+        <span class="brand-mark" aria-hidden="true"></span>
+        FacetAttn
+      </a>
+      <nav class="topnav">
+        <a href="#overview">Overview</a>
+        <a href="#observation">Observation</a>
+        <a href="#method">Method</a>
+        <a href="#experiments">Experiments</a>
+        <a href="#citation">Citation</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero" style="margin-bottom: 0;">
+    <div class="hero-inner shell">
+      <div class="hero-copy">
+      <div class="eyebrow">Research Blog &middot; Training-Free Video Attention</div>
+      <h1 class="title"><span class="title-name">FacetAttn</span> <span class="title-detail">Query-Sensitive Routing and Reconstruction for Sparse Video Attention</span></h1>
+<div class="meta-row">
+        <span><strong>Xuzhe Zheng</strong></span>
+        <span>Wan2.1-1.3B · Wan2.1-14B · HunyuanVideo</span>
+        <span>Training-Free &middot; Drop-In Operator</span>
+      </div>
+      <p class="subtitle">Which video tokens need exact attention? What should each query read from the rest? FacetAttn uses the same query offset to answer both questions, speeding up 50-step DiT inference by 1.62–2.28× across three models.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#experiments">Jump to Results</a>
+        <a class="btn" href="#method">How It Works</a>
+        <a class="btn" href="#citation">Cite / BibTeX</a>
+      </div>
+
+      </div>
+    </div>
+  </section>
+  <div class="metrics">
+    <div class="shell">
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-val accent">90%</div>
+          <div class="kpi-label">Video Attention Sparsity</div>
+          <div class="kpi-sub">Only 10% of video-token pairs evaluated exactly during sparse steps</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val">2.28×</div>
+          <div class="kpi-label">Peak DiT speedup</div>
+          <div class="kpi-sub">Wan2.1-1.3B · 680.4 s to 298.0 s over 50 steps</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val amber">+2.67 dB</div>
+          <div class="kpi-label">Largest PSNR gain vs. AB-Attention</div>
+          <div class="kpi-sub">HunyuanVideo · 31.66 vs. 28.99 dB at 10% density</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-val">165</div>
+          <div class="kpi-label">VBench prompts</div>
+          <div class="kpi-sub">Fidelity evaluated against matched dense generations</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <div class="page-grid shell">
+    <!-- Left Sticky TOC -->
+    <aside class="toc" aria-label="Table of contents">
+      <div class="toc-title">On this page</div>
+      <ul>
+<li><a href="#overview">Overview</a></li>
+<li><a href="#observation">1. What averages hide</a></li>
+<li class="sub"><a href="#obs-decomp">Block probabilities</a></li>
+<li class="sub"><a href="#obs-evidence">Retrieved values</a></li>
+<li><a href="#method">2. FacetAttn</a></li>
+<li class="sub"><a href="#method-routing">Route by risk</a></li>
+<li class="sub"><a href="#method-facet">Reweight blocks</a></li>
+<li class="sub"><a href="#method-mixing">Total covariance</a></li>
+<li class="sub"><a href="#method-adaptation">Efficient corrections</a></li>
+<li class="sub"><a href="#method-routing-merge">Merge and repair</a></li>
+<li><a href="#experiments">3. Results</a></li>
+<li class="sub"><a href="#exp-e2e">Three-model comparison</a></li>
+<li class="sub"><a href="#exp-visual">Video details</a></li>
+<li class="sub"><a href="#exp-ablation">Ablations</a></li>
+<li class="sub"><a href="#exp-profile">Layer latency</a></li>
+<li><a href="#future-work">4. Limitations</a></li>
+<li><a href="#citation">Citation</a></li>
+      </ul>
+    </aside>
+
+    <!-- Editorial Article -->
+    <article class="content">
+<section id="overview">
+<div class="section-tag">Overview</div>
+<h2>What gets lost when queries share a decision?</h2>
+<p>Imagine five video tokens attending to a patch of fur. Each gives the patch 10% of its attention. Now imagine that one token gives it 50% and the other four ignore it. The average is identical. If the patch is approximated poorly, which group suffers more?</p>
+<p>For a fixed error in the value retrieved from the patch, the second group incurs <strong class="key-claim">five times the mean squared output error</strong>. An attention probability multiplies the value error, so its square determines the contribution to squared error.</p>
+<div class="callout">
+<div class="callout-title">Try it with five queries</div>
+<label for="share">Attention from the first query <output id="share-value" for="share">50%</output></label>
+<input type="range" min="10" max="50" step="1" value="50" id="share">
+<div id="bars" aria-hidden="true"></div>
+<p id="risk-readout" aria-live="polite"></p>
+<small>The four remaining queries split the balance equally. The mean stays at 10%. This example holds the retrieved-value error fixed.</small>
+</div>
+<p>Grouping similar tokens lets a GPU process regular blocks. FacetAttn keeps that grouping and uses each query’s offset from its cluster centroid twice.</p>
+<div class="compare-grid">
+<div class="compare-card"><span class="compare-badge badge-amber">Routing · Which blocks deserve exact attention?</span><p>Estimate how much attention each query gives a block. A strong preference from a few queries can change the ranking for the whole cluster.</p></div>
+<div class="compare-card ours"><span class="compare-badge badge-blue">Reconstruction · What does each query retrieve?</span><p>For skipped blocks, adjust both the weight of the block and the value read from its keys. The same offset drives both adjustments.</p></div></div>
+</section>
+<section id="observation"><div class="section-tag">01 / Observation</div>
+<h2>Two ways a cluster average can mislead</h2>
+<h3 id="obs-decomp">Which block matters?</h3>
+<p>In one Wan2.1-1.3B query cluster, a key block receives 4.1% attention on average. The share ranges from 0.2% for one query to 12.2% for another. A single score at the centroid hides this spread.</p>
+<figure ><a href="assets/motivation-overview.png" target="_blank" rel="noopener"><img loading="lazy" width="2000" height="642" src="assets/motivation-overview.png" alt="Attention varies across queries. The left panel shows probability skew. The center and right panels isolate errors in the value retrieved from a block while holding probabilities exact."></a><figcaption><strong>Attention varies across queries</strong>The left panel shows probability skew. The center and right panels isolate errors in the value retrieved from a block while holding probabilities exact.</figcaption><a class="figure-source" href="assets/motivation-overview.png" target="_blank" rel="noopener">Open full-size figure ↗</a></figure>
+<h3 id="obs-evidence">Which value does the block return?</h3>
+<p>Even with exact block probabilities, two queries can favor different keys inside a block. Consider a block with just two values, 1 and 0. Its unweighted mean is always 0.5. The value that attention actually returns depends on which token gets more weight.</p>
+        <figure class="method-example" id="example-summary" aria-labelledby="example-summary-title">
+          <div class="example-heading" id="example-summary-title">Two tokens, two different readings</div>
+          <div class="example-legend"><span><i aria-hidden="true"></i>Token 1 &middot; value 1</span><span><i aria-hidden="true" class="token-two"></i>Token 2 &middot; value 0</span></div><div class="example-rows"><div class="example-row"><span>Static mean</span><div class="example-bar"><span class="one" style="width:50%">&frac12;</span><span class="two" style="width:50%">&frac12;</span></div><span class="example-result">Value 0.50</span></div><div class="example-row"><span>Query cluster A</span><div class="example-bar"><span class="one" style="width:75%">&frac34;</span><span class="two" style="width:25%">&frac14;</span></div><span class="example-result">Value 0.75</span></div><div class="example-row"><span>Query cluster B</span><div class="example-bar"><span class="one" style="width:25%">&frac14;</span><span class="two" style="width:75%">&frac34;</span></div><span class="example-result">Value 0.25</span></div></div>
+          <figcaption>Bar widths show each token’s weight in the cluster average. A single static mean (0.50) cannot match two query clusters that attend to opposite tokens inside the same key cluster.</figcaption>
+        </figure>
+<p>In attention replays with exact block probabilities, matching the summary to the query centroid removes 59.6% of the static-mean value error on Wan2.1-1.3B and 78.8% on HunyuanVideo. The remaining error comes from differences between queries in the same cluster.</p>
+</section>
+<section id="method"><div class="section-tag">02 / Method</div>
+<h2>One offset, two uses</h2>
+<p>Within each attention head, <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span>-means groups queries into clusters <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>a</mi></msub></mrow><annotation encoding="application/x-tex">A_a</annotation></semantics></math></span> and keys into blocks <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">B_b</annotation></semantics></math></span>. For query <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">q_i</annotation></semantics></math></span> in cluster <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>a</mi></msub></mrow><annotation encoding="application/x-tex">A_a</annotation></semantics></math></span>, write <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>δ</mi><mi>i</mi></msub><mo>=</mo><msub><mi>q</mi><mi>i</mi></msub><mo>−</mo><msub><mover accent="true"><mi>q</mi><mo>ˉ</mo></mover><mi>a</mi></msub></mrow><annotation encoding="application/x-tex">\delta_i=q_i-\bar q_a</annotation></semantics></math></span> for its displacement from the centroid. The attention scale is <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><mn>1</mn><mi mathvariant="normal">/</mi><msqrt><mi>d</mi></msqrt></mrow><annotation encoding="application/x-tex">s=1/\sqrt d</annotation></semantics></math></span>.</p>
+<figure id="fig-forward"><a href="assets/figure-2.png" target="_blank" rel="noopener"><img loading="lazy" width="2000" height="858" src="assets/figure-2.png" alt="The FacetAttn forward pass. The left branch selects blocks for exact evaluation. The right branch reweights centroid-weighted summaries and corrects the response within skipped blocks before merging."></a><figcaption><strong>The FacetAttn forward pass</strong>The left branch selects blocks for exact evaluation. The right branch reweights centroid-weighted summaries and corrects the response within skipped blocks before merging.</figcaption><a class="figure-source" href="assets/figure-2.png" target="_blank" rel="noopener">Open full-size figure ↗</a></figure>
+<h3 id="method-routing">1. Rank blocks by risk per exact pair</h3>
+<p>At the centroid, sum the exponentiated logits in block <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>b</mi></mrow><annotation encoding="application/x-tex">b</annotation></semantics></math></span> to obtain <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Z</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub></mrow><annotation encoding="application/x-tex">Z_{ab}</annotation></semantics></math></span>. A dot product with the mean key <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover accent="true"><mi>k</mi><mo>ˉ</mo></mover><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">\bar k_b</annotation></semantics></math></span> estimates how the block’s log weight changes for each query. A softmax over blocks turns those estimates into probabilities.</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>P</mi><mrow><mi>i</mi><mi>b</mi></mrow></msub><mo>=</mo><msub><mrow><mi mathvariant="normal">softmax</mi><mo>⁡</mo></mrow><mi>b</mi></msub><mo stretchy="false">(</mo><mi>log</mi><mo>⁡</mo><msub><mi>Z</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><mo>+</mo><mi>s</mi><msubsup><mi>δ</mi><mi>i</mi><mi mathvariant="normal">⊤</mi></msubsup><msub><mover accent="true"><mi>k</mi><mo>ˉ</mo></mover><mi>b</mi></msub><mo stretchy="false">)</mo><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">P_{ib}=\operatorname{softmax}_b(\log Z_{ab}+s\delta_i^\top\bar k_b).</annotation></semantics></math></span></div>
+<p>Routing uses the second moment across queries in <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>a</mi></msub></mrow><annotation encoding="application/x-tex">A_a</annotation></semantics></math></span>. This is where the five-query example enters the algorithm.</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>r</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><mo>=</mo><mfrac><msub><mi>D</mi><mrow><mi>V</mi><mo separator="true">,</mo><mi>b</mi></mrow></msub><mrow><mi mathvariant="normal">∣</mi><msub><mi>B</mi><mi>b</mi></msub><msup><mi mathvariant="normal">∣</mi><mn>2</mn></msup></mrow></mfrac><munder><munder><mrow><mo fence="true">[</mo><mo stretchy="false">(</mo><msub><mi mathvariant="double-struck">E</mi><mi>i</mi></msub><msub><mi>P</mi><mrow><mi>i</mi><mi>b</mi></mrow></msub><msup><mo stretchy="false">)</mo><mn>2</mn></msup><mo>+</mo><msub><mrow><mi mathvariant="normal">Var</mi><mo>⁡</mo></mrow><mi>i</mi></msub><mo stretchy="false">(</mo><msub><mi>P</mi><mrow><mi>i</mi><mi>b</mi></mrow></msub><mo stretchy="false">)</mo><mo fence="true">]</mo></mrow><mo stretchy="true">⏟</mo></munder><mrow><msub><mi mathvariant="double-struck">E</mi><mi>i</mi></msub><mo stretchy="false">[</mo><msubsup><mi>P</mi><mrow><mi>i</mi><mi>b</mi></mrow><mn>2</mn></msubsup><mo stretchy="false">]</mo></mrow></munder><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">r_{ab}=\frac{D_{V,b}}{|B_b|^2}\underbrace{\left[(\mathbb E_i P_{ib})^2+\operatorname{Var}_i(P_{ib})\right]}_{\mathbb E_i[P_{ib}^2]}.</annotation></semantics></math></span></div>
+<p>The dispersion <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mrow><mi>V</mi><mo separator="true">,</mo><mi>b</mi></mrow></msub></mrow><annotation encoding="application/x-tex">D_{V,b}</annotation></semantics></math></span> is the mean squared distance of values from their block mean. If all values agree, moving attention among those keys cannot change the retrieved value. One factor of block size accounts for averaging under the routing error model. The other accounts for the cost of evaluating the block.</p>
+<p>Across heads, we sort positive scores and take the longest prefix that fits the video-pair budget. Each candidate costs <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∣</mi><msub><mi>A</mi><mi>a</mi></msub><mi mathvariant="normal">∣</mi><mi mathvariant="normal">∣</mi><msub><mi>B</mi><mi>b</mi></msub><mi mathvariant="normal">∣</mi></mrow><annotation encoding="application/x-tex">|A_a||B_b|</annotation></semantics></math></span> pairs. The selected blocks form <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>E</mi><mi>a</mi></msub></mrow><annotation encoding="application/x-tex">E_a</annotation></semantics></math></span>, and the rest form <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>R</mi><mi>a</mi></msub></mrow><annotation encoding="application/x-tex">R_a</annotation></semantics></math></span>. Text interactions are evaluated exactly.</p>
+<h3 id="method-facet">2. Reweight the skipped blocks</h3>
+<p>For each skipped block, the centroid defines a distribution <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>p</mi><mrow><mi>b</mi><mi>j</mi></mrow></msub><mo stretchy="false">(</mo><msub><mover accent="true"><mi>q</mi><mo>ˉ</mo></mover><mi>a</mi></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">p_{bj}(\bar q_a)</annotation></semantics></math></span> over keys inside it. We store the mean key and value under that distribution. Each cluster sees its own <em>facet</em> of the same block.</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em"><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>κ</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><munder><mo>∑</mo><mrow><mi>j</mi><mo>∈</mo><msub><mi>B</mi><mi>b</mi></msub></mrow></munder><msub><mi>p</mi><mrow><mi>b</mi><mi>j</mi></mrow></msub><mo stretchy="false">(</mo><msub><mover accent="true"><mi>q</mi><mo>ˉ</mo></mover><mi>a</mi></msub><mo stretchy="false">)</mo><msub><mi>k</mi><mi>j</mi></msub><mo separator="true">,</mo></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>ν</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><munder><mo>∑</mo><mrow><mi>j</mi><mo>∈</mo><msub><mi>B</mi><mi>b</mi></msub></mrow></munder><msub><mi>p</mi><mrow><mi>b</mi><mi>j</mi></mrow></msub><mo stretchy="false">(</mo><msub><mover accent="true"><mi>q</mi><mo>ˉ</mo></mover><mi>a</mi></msub><mo stretchy="false">)</mo><msub><mi>v</mi><mi>j</mi></msub><mi mathvariant="normal">.</mi></mrow></mstyle></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}\kappa_{ab}&amp;=\sum_{j\in B_b}p_{bj}(\bar q_a)k_j,\\ \nu_{ab}&amp;=\sum_{j\in B_b}p_{bj}(\bar q_a)v_j.\end{aligned}</annotation></semantics></math></span></div>
+<p>The weighted key gives the exact slope of the block log weight at the centroid. For a nonempty omitted set, use that slope to reweight the stored values.</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em"><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>h</mi><mrow><mi>i</mi><mi>b</mi></mrow></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi>log</mi><mo>⁡</mo><msub><mi>Z</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><mo>+</mo><mi>s</mi><msubsup><mi>δ</mi><mi>i</mi><mi mathvariant="normal">⊤</mi></msubsup><msub><mi>κ</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><mo separator="true">,</mo></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>z</mi><mi>i</mi></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi>log</mi><mo>⁡</mo><munder><mo>∑</mo><mrow><mi>b</mi><mo>∈</mo><msub><mi>R</mi><mi>a</mi></msub></mrow></munder><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>h</mi><mrow><mi>i</mi><mi>b</mi></mrow></msub><mo stretchy="false">)</mo><mo separator="true">,</mo></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>π</mi><mrow><mi>i</mi><mi>b</mi></mrow></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>h</mi><mrow><mi>i</mi><mi>b</mi></mrow></msub><mo>−</mo><msub><mi>z</mi><mi>i</mi></msub><mo stretchy="false">)</mo><mo separator="true">,</mo></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msubsup><mi>μ</mi><mrow><mi>R</mi><mo separator="true">,</mo><mi>i</mi></mrow><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">x</mi></mrow></msubsup></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><munder><mo>∑</mo><mrow><mi>b</mi><mo>∈</mo><msub><mi>R</mi><mi>a</mi></msub></mrow></munder><msub><mi>π</mi><mrow><mi>i</mi><mi>b</mi></mrow></msub><msub><mi>ν</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><mi mathvariant="normal">.</mi></mrow></mstyle></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned} h_{ib}&amp;=\log Z_{ab}+s\delta_i^\top\kappa_{ab},\\ z_i&amp;=\log\sum_{b\in R_a}\exp(h_{ib}),\\ \pi_{ib}&amp;=\exp(h_{ib}-z_i),\\ \mu_{R,i}^{\mathrm{mix}}&amp;=\sum_{b\in R_a}\pi_{ib}\nu_{ab}.\end{aligned}</annotation></semantics></math></span></div>
+<p><strong>What if just one block is skipped?</strong> Its relative probability is always one. Its total weight can change, yet the conditional mixture stays fixed at <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>ν</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub></mrow><annotation encoding="application/x-tex">\nu_{ab}</annotation></semantics></math></span>. A query can move attention from the first token in our example to the second, and the mixture will never notice.</p>
+<h3 id="method-mixing">3. Find the missing response with total covariance</h3>
+<p>Now hold the query fixed and draw a key and its value from the softmax over skipped keys. The variability here is over keys. Routing measured variability across queries.</p>
+<p>The gradient of the omitted log weight is the mean scaled key. Its Hessian measures key spread. The Jacobian of the retrieved value measures how values change with the keys that gain attention.</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em"><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mi mathvariant="normal">∇</mi><mi>log</mi><mo>⁡</mo><msub><mi>Z</mi><mi>R</mi></msub></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi>s</mi><mtext> </mtext><mi mathvariant="double-struck">E</mi><mo stretchy="false">[</mo><mi>k</mi><mo stretchy="false">]</mo><mo separator="true">,</mo></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><msup><mi mathvariant="normal">∇</mi><mn>2</mn></msup><mi>log</mi><mo>⁡</mo><msub><mi>Z</mi><mi>R</mi></msub></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><msup><mi>s</mi><mn>2</mn></msup><mi mathvariant="normal">Cov</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi>k</mi><mo separator="true">,</mo><mi>k</mi><mo stretchy="false">)</mo><mo separator="true">,</mo></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mi mathvariant="normal">∇</mi><msub><mi>μ</mi><mi>R</mi></msub></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi>s</mi><mi mathvariant="normal">Cov</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi>v</mi><mo separator="true">,</mo><mi>k</mi><mo stretchy="false">)</mo><mi mathvariant="normal">.</mi></mrow></mstyle></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}\nabla\log Z_R&amp;=s\,\mathbb E[k],\\ \nabla^2\log Z_R&amp;=s^2\operatorname{Cov}(k,k),\\ \nabla\mu_R&amp;=s\operatorname{Cov}(v,k).\end{aligned}</annotation></semantics></math></span></div>
+<p>Conditioning on the block splits each covariance into a covariance of block means and an average of within-block covariances. At the centroid, reweighting captures the first term exactly. With <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>R</mi><mi>a</mi></msub></mrow><annotation encoding="application/x-tex">R_a</annotation></semantics></math></span> fixed and <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>π</mi><mrow><mi>a</mi><mi>b</mi></mrow><mn>0</mn></msubsup><mo>=</mo><msub><mi>Z</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><mi mathvariant="normal">/</mi><msub><mo>∑</mo><mrow><mi>c</mi><mo>∈</mo><msub><mi>R</mi><mi>a</mi></msub></mrow></msub><msub><mi>Z</mi><mrow><mi>a</mi><mi>c</mi></mrow></msub></mrow><annotation encoding="application/x-tex">\pi^0_{ab}=Z_{ab}/\sum_{c\in R_a}Z_{ac}</annotation></semantics></math></span>, the missing derivatives are</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em"><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>H</mi><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">s</mi></mrow></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><msup><mi>s</mi><mn>2</mn></msup><munder><mo>∑</mo><mrow><mi>b</mi><mo>∈</mo><msub><mi>R</mi><mi>a</mi></msub></mrow></munder><msubsup><mi>π</mi><mrow><mi>a</mi><mi>b</mi></mrow><mn>0</mn></msubsup><msub><mrow><mi mathvariant="normal">Cov</mi><mo>⁡</mo></mrow><mrow><msub><mi>p</mi><mi>b</mi></msub><mo stretchy="false">(</mo><msub><mover accent="true"><mi>q</mi><mo>ˉ</mo></mover><mi>a</mi></msub><mo stretchy="false">)</mo></mrow></msub><mo stretchy="false">(</mo><mi>k</mi><mo separator="true">,</mo><mi>k</mi><mo stretchy="false">)</mo><mo separator="true">,</mo></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>J</mi><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">s</mi></mrow></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi>s</mi><munder><mo>∑</mo><mrow><mi>b</mi><mo>∈</mo><msub><mi>R</mi><mi>a</mi></msub></mrow></munder><msubsup><mi>π</mi><mrow><mi>a</mi><mi>b</mi></mrow><mn>0</mn></msubsup><msub><mrow><mi mathvariant="normal">Cov</mi><mo>⁡</mo></mrow><mrow><msub><mi>p</mi><mi>b</mi></msub><mo stretchy="false">(</mo><msub><mover accent="true"><mi>q</mi><mo>ˉ</mo></mover><mi>a</mi></msub><mo stretchy="false">)</mo></mrow></msub><mo stretchy="false">(</mo><mi>v</mi><mo separator="true">,</mo><mi>k</mi><mo stretchy="false">)</mo><mi mathvariant="normal">.</mi></mrow></mstyle></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}H_{\rm miss}&amp;=s^2\sum_{b\in R_a}\pi^0_{ab}\operatorname{Cov}_{p_b(\bar q_a)}(k,k),\\ J_{\rm miss}&amp;=s\sum_{b\in R_a}\pi^0_{ab}\operatorname{Cov}_{p_b(\bar q_a)}(v,k).\end{aligned}</annotation></semantics></math></span></div>
+<p>The log weight already matches in value and slope, so the leading correction is quadratic. The mixture matches in value but can miss the first derivative. That gives two different local corrections.</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em"><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mi>log</mi><mo>⁡</mo><msub><mi>Z</mi><mrow><mi>R</mi><mo separator="true">,</mo><mi>i</mi></mrow></msub></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>≈</mo><msub><mi>z</mi><mi>i</mi></msub><mo>+</mo><mstyle displaystyle="false" scriptlevel="0"><mfrac><mn>1</mn><mn>2</mn></mfrac></mstyle><msubsup><mi>δ</mi><mi>i</mi><mi mathvariant="normal">⊤</mi></msubsup><msub><mi>H</mi><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">s</mi></mrow></msub><msub><mi>δ</mi><mi>i</mi></msub><mo separator="true">,</mo></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>μ</mi><mrow><mi>R</mi><mo separator="true">,</mo><mi>i</mi></mrow></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>≈</mo><msubsup><mi>μ</mi><mrow><mi>R</mi><mo separator="true">,</mo><mi>i</mi></mrow><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">x</mi></mrow></msubsup><mo>+</mo><msub><mi>J</mi><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">s</mi></mrow></msub><msub><mi>δ</mi><mi>i</mi></msub><mi mathvariant="normal">.</mi></mrow></mstyle></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}\log Z_{R,i}&amp;\approx z_i+\tfrac12\delta_i^\top H_{\rm miss}\delta_i,\\ \mu_{R,i}&amp;\approx\mu_{R,i}^{\rm mix}+J_{\rm miss}\delta_i.\end{aligned}</annotation></semantics></math></span></div>
+<h3 id="method-adaptation">4. Approximate the corrections efficiently</h3>
+<p><strong>Weight.</strong> Cache the coordinatewise key variances <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>σ</mi><mrow><mi>a</mi><mi>b</mi></mrow><mn>2</mn></msubsup></mrow><annotation encoding="application/x-tex">\sigma^2_{ab}</annotation></semantics></math></span> during the centroid scan. Keeping only the diagonal reduces storage per block from quadratic to linear in the head dimension. It can miss correlations between coordinates.</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>u</mi><mi>a</mi></msub><mo>=</mo><munder><mo>∑</mo><mrow><mi>b</mi><mo>∈</mo><msub><mi>R</mi><mi>a</mi></msub></mrow></munder><msubsup><mi>π</mi><mrow><mi>a</mi><mi>b</mi></mrow><mn>0</mn></msubsup><msubsup><mi>σ</mi><mrow><mi>a</mi><mi>b</mi></mrow><mn>2</mn></msubsup><mo separator="true">,</mo><mspace width="2em"/><msub><mi>t</mi><mi>i</mi></msub><mo>=</mo><msup><mi>s</mi><mn>2</mn></msup><mo stretchy="false">⟨</mo><msub><mi>u</mi><mi>a</mi></msub><mo separator="true">,</mo><msubsup><mi>δ</mi><mi>i</mi><mrow><mo>⊙</mo><mn>2</mn></mrow></msubsup><mo stretchy="false">⟩</mo><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">u_a=\sum_{b\in R_a}\pi^0_{ab}\sigma^2_{ab},\qquad t_i=s^2\langle u_a,\delta_i^{\odot 2}\rangle.</annotation></semantics></math></span></div>
+<p>Adding <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mi>i</mi></msub><mi mathvariant="normal">/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">t_i/2</annotation></semantics></math></span> directly would grow quadratically in the offset, although individual logits grow at most linearly. We use <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>g</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>=</mo><mi>log</mi><mo>⁡</mo><mi>cosh</mi><mo>⁡</mo><msqrt><mi>t</mi></msqrt></mrow><annotation encoding="application/x-tex">g(t)=\log\cosh\sqrt t</annotation></semantics></math></span>. It is nonnegative, vanishes at zero and matches <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mi mathvariant="normal">/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">t/2</annotation></semantics></math></span> to first order in <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi></mrow><annotation encoding="application/x-tex">t</annotation></semantics></math></span>. At large offsets it grows like <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msqrt><mi>t</mi></msqrt></mrow><annotation encoding="application/x-tex">\sqrt t</annotation></semantics></math></span>. This controls growth while preserving the relative probabilities of skipped blocks.</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mover accent="true"><mi>Z</mi><mo stretchy="true">^</mo></mover><mrow><mi>R</mi><mo separator="true">,</mo><mi>i</mi></mrow></msub><mo>=</mo><mi>exp</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>z</mi><mi>i</mi></msub><mo stretchy="false">)</mo><mi>cosh</mi><mo>⁡</mo><msqrt><msub><mi>t</mi><mi>i</mi></msub></msqrt><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">\widehat Z_{R,i}=\exp(z_i)\cosh\sqrt{t_i}.</annotation></semantics></math></span></div>
+<p><strong>Value.</strong> Building a separate value–key covariance for each cluster–block pair would cost <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msub><mi>C</mi><mi>Q</mi></msub><mi>N</mi><msup><mi>d</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(C_QNd^2)</annotation></semantics></math></span>. We compute one covariance <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi mathvariant="normal">Σ</mi><mi>b</mi><mrow><mi>V</mi><mi>K</mi></mrow></msubsup></mrow><annotation encoding="application/x-tex">\Sigma_b^{VK}</annotation></semantics></math></span> per skipped block at a shared reference query for <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>N</mi><msup><mi>d</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(Nd^2)</annotation></semantics></math></span> construction cost. Each cluster still pools the matrices with its own probabilities.</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>J</mi><mi>a</mi></msub><mo>=</mo><mi>s</mi><munder><mo>∑</mo><mrow><mi>b</mi><mo>∈</mo><msub><mi>R</mi><mi>a</mi></msub></mrow></munder><msubsup><mi>π</mi><mrow><mi>a</mi><mi>b</mi></mrow><mn>0</mn></msubsup><msubsup><mi mathvariant="normal">Σ</mi><mi>b</mi><mrow><mi>V</mi><mi>K</mi></mrow></msubsup><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">J_a=s\sum_{b\in R_a}\pi^0_{ab}\Sigma_b^{VK}.</annotation></semantics></math></span></div>
+<details class="profile-protocol"><summary>Why does the reference query matter?</summary>
+<p>For keys <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>j</mi><mo separator="true">,</mo><mi mathvariant="normal">ℓ</mi></mrow><annotation encoding="application/x-tex">j,\ell</annotation></semantics></math></span> in the same block of diameter <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="normal">Δ</mi><mi>K</mi></msub></mrow><annotation encoding="application/x-tex">\Delta_K</annotation></semantics></math></span>, the change in their relative logits satisfies</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em"><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mi mathvariant="normal">∣</mi><mi mathvariant="normal">Δ</mi><msub><mi mathvariant="normal">ℓ</mi><mrow><mi>j</mi><mi mathvariant="normal">ℓ</mi></mrow></msub><mi mathvariant="normal">∣</mi></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mi>s</mi><mi mathvariant="normal">∣</mi><mo stretchy="false">(</mo><msub><mover accent="true"><mi>q</mi><mo>ˉ</mo></mover><mi>a</mi></msub><mo>−</mo><msubsup><mi>q</mi><mi>b</mi><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi></mrow></msubsup><msup><mo stretchy="false">)</mo><mi mathvariant="normal">⊤</mi></msup><mo stretchy="false">(</mo><msub><mi>k</mi><mi>j</mi></msub><mo>−</mo><msub><mi>k</mi><mi mathvariant="normal">ℓ</mi></msub><mo stretchy="false">)</mo><mi mathvariant="normal">∣</mi></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>≤</mo><mi>s</mi><mi mathvariant="normal">∥</mi><msub><mover accent="true"><mi>q</mi><mo>ˉ</mo></mover><mi>a</mi></msub><mo>−</mo><msubsup><mi>q</mi><mi>b</mi><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi></mrow></msubsup><msub><mi mathvariant="normal">∥</mi><mn>2</mn></msub><msub><mi mathvariant="normal">Δ</mi><mi>K</mi></msub><mi mathvariant="normal">.</mi></mrow></mstyle></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}|\Delta\ell_{j\ell}|&amp;=s|(\bar q_a-q_b^{\rm ref})^\top(k_j-k_\ell)|\\ &amp;\le s\|\bar q_a-q_b^{\rm ref}\|_2\Delta_K.\end{aligned}</annotation></semantics></math></span></div>
+<p>We average the centroids that skip the block with weights <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∣</mi><msub><mi>A</mi><mi>a</mi></msub><mi mathvariant="normal">∣</mi><msub><mi>e</mi><mi>a</mi></msub><msub><mi>r</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub></mrow><annotation encoding="application/x-tex">|A_a|e_a r_{ab}</annotation></semantics></math></span>, where <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>e</mi><mi>a</mi></msub></mrow><annotation encoding="application/x-tex">e_a</annotation></semantics></math></span> is the mean squared offset per coordinate. If all weights vanish, we use cluster sizes. The weighted mean minimizes the weighted sum of squared distances and thus the corresponding squared upper bounds. This explains why both compact keys and nearby centroids help. The bound controls log probability ratios. Covariance error also depends on the values.</p></details>
+<h3 id="method-routing-merge">5. Merge without amplifying the linear shift</h3>
+<p>Far from the centroid, the linear shift can be unreliable. The corrected weight still scales the mixture and enters the denominator. Only the shift uses the more conservative weight obtained from the tangent to the omitted log weight.</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>log</mi><mo>⁡</mo><msub><mi>Z</mi><mrow><mi mathvariant="normal">t</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">n</mi><mo separator="true">,</mo><mi mathvariant="normal">i</mi></mrow></msub><mo>=</mo><mi>log</mi><mo>⁡</mo><munder><mo>∑</mo><mrow><mi>b</mi><mo>∈</mo><msub><mi>R</mi><mi>a</mi></msub></mrow></munder><msub><mi>Z</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><mo>+</mo><mi>s</mi><msubsup><mi>δ</mi><mi>i</mi><mi mathvariant="normal">⊤</mi></msubsup><munder><mo>∑</mo><mrow><mi>b</mi><mo>∈</mo><msub><mi>R</mi><mi>a</mi></msub></mrow></munder><msubsup><mi>π</mi><mrow><mi>a</mi><mi>b</mi></mrow><mn>0</mn></msubsup><msub><mi>κ</mi><mrow><mi>a</mi><mi>b</mi></mrow></msub><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">\log Z_{\rm tan,i}=\log\sum_{b\in R_a}Z_{ab}+s\delta_i^\top\sum_{b\in R_a}\pi^0_{ab}\kappa_{ab}.</annotation></semantics></math></span></div>
+<p>Let <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mrow><mi>E</mi><mo separator="true">,</mo><mi>i</mi></mrow></msub></mrow><annotation encoding="application/x-tex">S_{E,i}</annotation></semantics></math></span> and <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Z</mi><mrow><mi>E</mi><mo separator="true">,</mo><mi>i</mi></mrow></msub></mrow><annotation encoding="application/x-tex">Z_{E,i}</annotation></semantics></math></span> be the exact weighted-value sum and weight. Before self-pair repair, the result is</p>
+<div class="eq-box"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mover accent="true"><mi>o</mi><mo stretchy="true">^</mo></mover><mi>i</mi></msub><mo>=</mo><mfrac><mrow><msub><mi>S</mi><mrow><mi>E</mi><mo separator="true">,</mo><mi>i</mi></mrow></msub><mo>+</mo><msub><mover accent="true"><mi>Z</mi><mo stretchy="true">^</mo></mover><mrow><mi>R</mi><mo separator="true">,</mo><mi>i</mi></mrow></msub><msubsup><mi>μ</mi><mrow><mi>R</mi><mo separator="true">,</mo><mi>i</mi></mrow><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">x</mi></mrow></msubsup><mo>+</mo><msub><mi>Z</mi><mrow><mi mathvariant="normal">t</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">n</mi><mo separator="true">,</mo><mi mathvariant="normal">i</mi></mrow></msub><msub><mi>J</mi><mi>a</mi></msub><msub><mi>δ</mi><mi>i</mi></msub></mrow><mrow><msub><mi>Z</mi><mrow><mi>E</mi><mo separator="true">,</mo><mi>i</mi></mrow></msub><mo>+</mo><msub><mover accent="true"><mi>Z</mi><mo stretchy="true">^</mo></mover><mrow><mi>R</mi><mo separator="true">,</mo><mi>i</mi></mrow></msub></mrow></mfrac><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">\widehat o_i=\frac{S_{E,i}+\widehat Z_{R,i}\mu_{R,i}^{\rm mix}+Z_{\rm tan,i}J_a\delta_i}{Z_{E,i}+\widehat Z_{R,i}}.</annotation></semantics></math></span></div>
+<p>Convexity gives <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Z</mi><mrow><mi mathvariant="normal">t</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">n</mi><mo separator="true">,</mo><mi mathvariant="normal">i</mi></mrow></msub><mo>≤</mo><msub><mover accent="true"><mi>Z</mi><mo stretchy="true">^</mo></mover><mrow><mi>R</mi><mo separator="true">,</mo><mi>i</mi></mrow></msub></mrow><annotation encoding="application/x-tex">Z_{\rm tan,i}\le\widehat Z_{R,i}</annotation></semantics></math></span>. In code, the shift inside the conditional value is multiplied by <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>min</mi><mo>⁡</mo><mo stretchy="false">(</mo><mn>1</mn><mo separator="true">,</mo><msub><mi>Z</mi><mrow><mi mathvariant="normal">t</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">n</mi><mo separator="true">,</mo><mi mathvariant="normal">i</mi></mrow></msub><mi mathvariant="normal">/</mi><msub><mover accent="true"><mi>Z</mi><mo stretchy="true">^</mo></mover><mrow><mi>R</mi><mo separator="true">,</mo><mi>i</mi></mrow></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\min(1,Z_{\rm tan,i}/\widehat Z_{R,i})</annotation></semantics></math></span>. This damps extrapolation without guaranteeing accuracy for distant queries. Empty branches contribute zero. If a query’s own key was skipped, we replace its modeled weight with the exact one in both sums and guard the denominator against cancellation.</p></section>
+<section id="experiments"><div class="section-tag">03 / Experiments</div>
+<h2>How close to dense video, and how fast?</h2>
+<h3 id="exp-e2e">Three models under a 10% exact-pair budget</h3>
+<p>We compare generated videos with dense outputs at matched prompts and seeds on 165 VBench prompts. Timing uses NVIDIA A800 GPUs and covers all 50 DiT steps, including five initial dense steps. Timing averages use six prompts for Wan2.1-1.3B, three for Wan2.1-14B and six for HunyuanVideo.</p>
+<p>Density measures exact video pairs during steps 6–50. FacetAttn and AB-Attention target 10%, PISA targets 15%, and SOL-Attn and SVG-EAR adapt to the input. Higher PSNR and SSIM and lower LPIPS indicate closer agreement with dense generation.</p>
+<div class="bench-name">Wan2.1-1.3B</div><div class="table-wrap" tabindex="0"><table aria-label="Wan2.1-1.3B results"><thead><tr><th>Method</th><th>Density</th><th>DiT (s) ↓</th><th>Speedup ↑</th><th>PSNR (dB) ↑</th><th>SSIM ↑</th><th>LPIPS ↓</th></tr></thead><tbody><tr><td>Dense</td><td>100.0%</td><td>680.4</td><td>1.00×</td><td>—</td><td>—</td><td>—</td></tr><tr><td>PISA</td><td>15.0%</td><td>333.0</td><td>2.04×</td><td>20.01</td><td>0.733</td><td>0.266</td></tr><tr><td>SOL-Attn</td><td>21.2%</td><td>424.5</td><td>1.60×</td><td>19.48</td><td>0.683</td><td>0.310</td></tr><tr><td>SVG-EAR</td><td>16.9%</td><td>348.1</td><td>1.96×</td><td>25.04</td><td>0.838</td><td>0.122</td></tr><tr><td>AB-Attention</td><td>10.0%</td><td>329.1</td><td>2.07×</td><td>28.55</td><td>0.892</td><td>0.067</td></tr><tr class="highlight-facet"><td>FacetAttn</td><td>10.0%</td><td>298.0</td><td>2.28×</td><td>28.74</td><td>0.891</td><td>0.070</td></tr></tbody></table></div>
+<div class="bench-name">Wan2.1-14B</div><div class="table-wrap" tabindex="0"><table aria-label="Wan2.1-14B results"><thead><tr><th>Method</th><th>Density</th><th>DiT (s) ↓</th><th>Speedup ↑</th><th>PSNR (dB) ↑</th><th>SSIM ↑</th><th>LPIPS ↓</th></tr></thead><tbody><tr><td>Dense</td><td>100.0%</td><td>1342.4</td><td>1.00×</td><td>—</td><td>—</td><td>—</td></tr><tr><td>PISA</td><td>15.0%</td><td>853.6</td><td>1.57×</td><td>17.00</td><td>0.587</td><td>0.324</td></tr><tr><td>SOL-Attn</td><td>21.4%</td><td>946.1</td><td>1.42×</td><td>15.16</td><td>0.459</td><td>0.424</td></tr><tr><td>SVG-EAR</td><td>24.3%</td><td>983.2</td><td>1.37×</td><td>21.20</td><td>0.742</td><td>0.174</td></tr><tr><td>AB-Attention</td><td>10.0%</td><td>855.3</td><td>1.57×</td><td>21.68</td><td>0.763</td><td>0.160</td></tr><tr class="highlight-facet"><td>FacetAttn</td><td>10.0%</td><td>826.5</td><td>1.62×</td><td>23.38</td><td>0.795</td><td>0.137</td></tr></tbody></table></div>
+<div class="bench-name">HunyuanVideo</div><div class="table-wrap" tabindex="0"><table aria-label="HunyuanVideo results"><thead><tr><th>Method</th><th>Density</th><th>DiT (s) ↓</th><th>Speedup ↑</th><th>PSNR (dB) ↑</th><th>SSIM ↑</th><th>LPIPS ↓</th></tr></thead><tbody><tr><td>Dense</td><td>100.0%</td><td>1203.7</td><td>1.00×</td><td>—</td><td>—</td><td>—</td></tr><tr><td>PISA</td><td>15.0%</td><td>669.6</td><td>1.80×</td><td>21.04</td><td>0.742</td><td>0.215</td></tr><tr><td>SOL-Attn</td><td>20.2%</td><td>717.2</td><td>1.68×</td><td>22.95</td><td>0.784</td><td>0.163</td></tr><tr><td>SVG-EAR</td><td>22.5%</td><td>716.2</td><td>1.68×</td><td>27.23</td><td>0.863</td><td>0.091</td></tr><tr><td>AB-Attention</td><td>10.0%</td><td>639.7</td><td>1.88×</td><td>28.99</td><td>0.888</td><td>0.066</td></tr><tr class="highlight-facet"><td>FacetAttn</td><td>10.0%</td><td>581.2</td><td>2.07×</td><td>31.66</td><td>0.918</td><td>0.046</td></tr></tbody></table></div>
+<p>Compared with AB-Attention at the same budget, FacetAttn cuts DiT time by <strong>9.4%, 3.4% and 9.1%</strong> in model order. On Wan2.1-1.3B, PSNR rises by 0.19 dB while SSIM and LPIPS are slightly worse. On Wan2.1-14B and HunyuanVideo, all three fidelity measures improve, with PSNR gains of 1.70 and 2.67 dB.</p>
+<h3 id="exp-visual">Where the differences show up</h3>
+<figure ><a href="assets/video-comparison.png" target="_blank" rel="noopener"><img loading="lazy" width="2000" height="1441" src="assets/video-comparison.png" alt="Matched frames, crops and error maps. Wan2.1-1.3B and HunyuanVideo examples near median sparse PSNR. The crops show local detail. The error maps use a square-root scale, and PSNR covers the full video."></a><figcaption><strong>Matched frames, crops and error maps</strong>Wan2.1-1.3B and HunyuanVideo examples near median sparse PSNR. The crops show local detail. The error maps use a square-root scale, and PSNR covers the full video.</figcaption><a class="figure-source" href="assets/video-comparison.png" target="_blank" rel="noopener">Open full-size figure ↗</a></figure>
+<p>These comparisons measure agreement with a particular dense run. Standalone quality can rank methods differently. FacetAttn stays within 0.48 percentage points of Dense on the reported VBench measures, while PISA scores higher on some measures of consistency.</p>
+<h3 id="exp-ablation">What each correction adds</h3>
+<p>On a separate ten-prompt subset, we keep per-query routing and centroid-weighted summaries fixed. The value shift helps most after the weight has been corrected.</p>
+<div class="table-wrap"><table><thead><tr><th>Correction</th><th>Wan2.1-1.3B · dB</th><th>HunyuanVideo · dB</th></tr></thead><tbody>
+<tr><td>Reweighting only</td><td>29.88</td><td>33.43</td></tr>
+<tr><td>Weight only</td><td>30.53</td><td>34.65</td></tr>
+<tr><td>Value only</td><td>30.05</td><td>34.42</td></tr>
+<tr class="highlight-facet"><td>Weight + value</td><td>32.53</td><td>36.19</td></tr></tbody></table></div>
+<p>Joint correction adds 2.65 and 2.75 dB over reweighting alone. Routing matters independently. With only the weight correction enabled, switching from centroid residual to per-query risk adds 3.52 and 1.34 dB on the same two models.</p>
+<h3 id="exp-profile">Attention time versus total DiT time</h3>
+<figure ><a href="assets/cost.png" target="_blank" rel="noopener"><img loading="lazy" width="2000" height="1983" src="assets/cost.png" alt="Single-layer attention on an A800. Across 120 replayed inputs per model, the parallel implementation reaches 4.46× on Wan2.1-1.3B and 4.17× on HunyuanVideo relative to dense attention."></a><figcaption><strong>Single-layer attention on an A800</strong>Across 120 replayed inputs per model, the parallel implementation reaches 4.46× on Wan2.1-1.3B and 4.17× on HunyuanVideo relative to dense attention.</figcaption><a class="figure-source" href="assets/cost.png" target="_blank" rel="noopener">Open full-size figure ↗</a></figure>
+<p>In single-layer replays, clustering, routing and reconstruction together cost less than 15% of the time saved by reducing exact attention. Other transformer operations still run, so the full DiT speedups are smaller.</p>
+</section>
+<section id="future-work"><div class="section-tag">04 / Outlook</div><h2>Where the approximation can fail</h2>
+<p>Short sequences leave less time to amortize clustering. A large offset can take a query outside the region where the local approximation works well. Two centroids can also favor subsets of a block with opposite value–key correlations, making a shared covariance misleading. In generated video, fast motion can still shift relative to the dense reference.</p>
+<p>Longer videos and token caching raise a practical question. When can we reuse a block’s statistics across denoising steps, and when has the attention distribution changed enough to justify a fresh scan?</p></section>
+
+      <!-- Citation -->
+      <section id="citation" style="margin-bottom: 0;">
+        <div class="section-tag">Reference</div>
+        <h2>Citation</h2>
+        <div class="bib-wrap">
+          <div class="bib-actions"><span class="bib-label">BibTeX</span><button class="copy-btn" onclick="copyBib(this)">Copy BibTeX</button></div>
+<pre id="bibtex-text" style="margin:0;">@misc{zheng2026facetattn,
+  title        = {FacetAttn: Query-Sensitive Routing and Reconstruction for Sparse Video Attention},
+  author       = {Xuzhe Zheng},
+  howpublished = {\url{https://mikeallen39.github.io/open-facetattn-blog/}},
+  note         = {Research Blog},
+  year         = {2026}
+}</pre>
+        </div>
+      </section>
+
+    </article>
+  </div>
+
+  <footer><div class="footer-inner shell">
+    FacetAttn Research Blog
+  <a href="#top">Back to top ↑</a></div></footer>
+<script>const slider=document.querySelector('#share')
+function updateRisk(){
+const p=Number(slider.value),q=(50-p)/4
+document.querySelector('#share-value').value=p+'%'
+document.querySelector('#bars').innerHTML=[p,q,q,q,q].map((v,i)=>'<div>Q'+(i+1)+'<i style="width:'+v*2+'%"></i><span>'+v+'%</span></div>').join('')
+const r=(p*p+4*q*q)/500
+document.querySelector('#risk-readout').textContent='Mean squared probability: '+(r/100).toFixed(4)+' · '+r.toFixed(2)+'× the squared error of the uniform case.'
+}
+updateRisk()
+slider.addEventListener('input',updateRisk)
+async function copyBib(btn){
+const pre=document.querySelector('#bibtex-text')
+try{await navigator.clipboard.writeText(pre.innerText);btn.innerText='Copied!'}
+catch{const r=document.createRange();r.selectNodeContents(pre);const s=window.getSelection();s.removeAllRanges();s.addRange(r);btn.innerText='Selected · copy manually'}
+setTimeout(()=>btn.innerText='Copy BibTeX',2000)
+}
+const links=Array.from(document.querySelectorAll('.toc a'))
+function markSection(){
+const active=links.filter(a=>document.querySelector(a.hash).getBoundingClientRect().top<135).pop()
+links.forEach(a=>a===active?a.setAttribute('aria-current','location'):a.removeAttribute('aria-current'))
+}
+window.addEventListener('scroll',markSection,{passive:true});markSection()
+</script></body></html>

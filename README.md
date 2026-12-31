@@ -1,10 +1,10 @@
-# FacetAttn: Query-Conditioned Value Compensation for High-Sparsity Video Attention
+# FacetAttn: Query-Sensitive Routing and Reconstruction for Sparse Video Attention
 
 Read the blog post online: **https://mikeallen39.github.io/open-facetattn-blog/**
 
 ## Local Preview
 
-Open `article.html` directly in a browser, or run:
+Open `index.html` directly in a browser, or run:
 
 ```bash
 python -m http.server 8000
